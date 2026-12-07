@@ -300,3 +300,22 @@ test('several worlds made or copied at once never pass the most', async () => {
   assert.deepStrictEqual(named('DeleteObjectCommand').map((d) => d.Key).sort(), put.filter((k) => !kept.includes(k)).sort());
   assert.strictEqual(await uploadsUsed(4), 1, 'only the copy that stands spent its KB');
 });
+
+test('a world is deleted only under its one spelling of id, and its R2 objects go under that id', async () => {
+  const [w] = await rows(`INSERT INTO worlds (name, created_by) VALUES ('Doomed', 2) RETURNING id`);
+  const prefixes = () => sent.map((c) => c.input?.Prefix).filter(Boolean);
+  sent.length = 0;
+  // "07", " 7", "7.0" and "+7" all name world 7 to Postgres; none of them deletes it.
+  for (const odd of [`0${w.id}`, `%20${w.id}`, `${w.id}.0`, `+${w.id}`, `${w.id}%20`]) {
+    assert.strictEqual((await call(2, 'DELETE', `/api/worlds/${odd}`)).status, 404, odd);
+  }
+  assert.deepStrictEqual(prefixes(), []);
+  assert.strictEqual((await rows('SELECT 1 FROM worlds WHERE id=$1', [w.id])).length, 1);
+  // Someone else's world is not theirs to delete, however it's spelled.
+  assert.strictEqual((await call(1, 'DELETE', `/api/worlds/${w.id}`)).status, 404);
+
+  const r = await call(2, 'DELETE', `/api/worlds/${w.id}`);
+  assert.strictEqual(r.status, 200);
+  assert.deepStrictEqual([...new Set(prefixes())], [`worlds/${w.id}/`]);
+  assert.strictEqual((await rows('SELECT 1 FROM worlds WHERE id=$1', [w.id])).length, 0);
+});

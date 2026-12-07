@@ -134,14 +134,17 @@ router.delete('/:id', async (req, res) => {
     if (worldCheck.rows.length === 0) {
       return res.status(404).json({ message: 'World not found' });
     }
+    // From here on the id is the world's own, as stored: the prefix its R2 objects sit under is
+    // built from that, never from what the request spelled (idParam already allows one spelling).
+    const worldId = worldCheck.rows[0].id;
 
     // Hard delete — ON DELETE CASCADE reclaims this world's maps, nodes, images, folders, eras and its Forge mind.
-    await pool.query('DELETE FROM worlds WHERE id = $1 AND created_by = $2', [id, req.user.id]);
+    await pool.query('DELETE FROM worlds WHERE id = $1 AND created_by = $2', [worldId, req.user.id]);
 
     // Best-effort: remove this world's objects from R2
     if (r2Enabled) {
       try {
-        await deletePrefix(`worlds/${id}/`);
+        await deletePrefix(`worlds/${worldId}/`);
       } catch (e) {
         console.error('R2 world prefix delete failed:', e.message);
       }
