@@ -140,6 +140,16 @@ async function reachableIds(nodeIds, w, t) {
 // value that Number() accepted and Postgres would not
 const intId = (v) => { const n = /^[1-9]\d{0,9}$/.test(String(v)) ? Number(v) : NaN; return Number.isInteger(n) && n <= 2147483647 ? n : null; };
 
+// A map the Player View can open from a moment t: reachable at t, and at canon too, since the
+// page loads every map at canon (one windowed fetch, scrubbed locally). A way in offered only at
+// a past moment (a place whose pin ended) would dead-end on "This place isn't on your map", so
+// Go inside and go there never offer one (todo tmwx32gm5, 12-07).
+async function opensFrom(mapId, w, t) {
+  if (!(await walkUp(mapId, w, t))) return false;
+  const canon = await allowedTime(w, null);
+  return t === canon || Boolean(await walkUp(mapId, w, canon));
+}
+
 // Walk a map up its owner chain to the world root. Returns the breadcrumb (root → here) when
 // every step is player-visible RIGHT NOW, else null. This is what makes deep links safe: a map
 // inside a hidden or not-yet-existing branch is unreachable no matter how you got its id.
@@ -234,7 +244,10 @@ const crumbOut = (chain) => chain.map(({ mapId, title }) => ({ mapId, title }));
 // the way players walk it (walkUp through visible, present placements — a lit node placed
 // both inside a hidden branch and on the root is reached through the root), so every step
 // on the way is one players may see; only the lit node itself can be secret, and then the
-// trail stops one step short of it.
+// trail stops one step short of it. Only its spots alive at canon count: one in another time (a
+// place it stands from Session 5 on) is never lit, so a node secret now and nowhere else at canon
+// lights the way to its secret spot, and one that stands only in another time lights nothing
+// (his call, 12-07: point at nothing rather than the future place).
 async function spotlightTrail(w) {
   if (!w.spotlight_node_id) return [];
   const canon = w.timeline_enabled ? w.timeline_current_time : null;
@@ -274,12 +287,13 @@ async function spotlightTrail(w) {
     return out;
   };
   for (const p of spots) {
+    const alive = canon == null || ((p.start_time == null || p.start_time <= canon) && (p.end_time == null || p.end_time >= canon));
+    if (!alive) continue;
     const chain = await walkUp(p.map_id, w, canon);
     if (!chain) continue;
     const out = await stepsDown(chain);
     if (!out) return [];
-    const alive = canon == null || ((p.start_time == null || p.start_time <= canon) && (p.end_time == null || p.end_time >= canon));
-    if (n.visibility !== 'dm' && p.visibility !== 'dm' && alive) out.push({ nodeId: n.id, title: n.title, category: n.category, mapId: p.map_id });
+    if (n.visibility !== 'dm' && p.visibility !== 'dm') out.push({ nodeId: n.id, title: n.title, category: n.category, mapId: p.map_id });
     return out;
   }
   return [];
@@ -521,7 +535,7 @@ router.get('/:token/nodes/:id', wrap(async (req, res) => {
   if (pend.nodeBody.has(n.id)) n.body = null;
   const art = pend.nodeArt.get(n.id);
   if (art) n.img = priorArt(pend, art.image);
-  const interiorHidden = n.interior_map_id != null && (pend.maps.has(n.interior_map_id) || !(await walkUp(n.interior_map_id, w, t)));
+  const interiorHidden = n.interior_map_id != null && (pend.maps.has(n.interior_map_id) || !(await opensFrom(n.interior_map_id, w, t)));
   if (w.timeline_enabled) {
     // the story as it reads AT the allowed moment; other eras' text stays home (a blank
     // period is no story yet — the base text stands until the DM writes it)
@@ -578,12 +592,12 @@ router.get('/:token/nodes/:id/locate', wrap(async (req, res) => {
     [id, w.id])).rows[0];
   if (!n) return notFound(res);
   // a place is its interior; a door is where it stands (its room is one tap further, ◎)
-  if (n.interior_map_id && n.owns && (await walkUp(n.interior_map_id, w, t))) return res.json({ mapId: n.interior_map_id });
+  if (n.interior_map_id && n.owns && (await opensFrom(n.interior_map_id, w, t))) return res.json({ mapId: n.interior_map_id });
   const ps = (await pool.query(
     `SELECT p.map_id FROM placements p
      WHERE p.node_id = $1 AND p.visibility != 'dm' AND ${PRESENT(2)}
      ORDER BY p.id`, [id, t])).rows;
-  for (const p of ps) if (await walkUp(p.map_id, w, t)) return res.json({ mapId: p.map_id });
+  for (const p of ps) if (await opensFrom(p.map_id, w, t)) return res.json({ mapId: p.map_id });
   // not here at this moment: the latest revealed moment when it stood somewhere reachable —
   // "go there" then means "look back to when it was there" (the reply carries that moment)
   const ivs = await allowedIntervals(w);
@@ -595,7 +609,7 @@ router.get('/:token/nodes/:id/locate', wrap(async (req, res) => {
     for (const r of rows) {
       const at = snapEnd(r.end_time, ivs);
       if (at == null || at === t) continue;
-      if (await walkUp(r.map_id, w, at)) return res.json({ mapId: r.map_id, t: at });
+      if (await opensFrom(r.map_id, w, at)) return res.json({ mapId: r.map_id, t: at });
     }
   }
   return notFound(res);

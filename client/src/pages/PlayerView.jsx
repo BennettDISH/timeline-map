@@ -238,7 +238,12 @@ function PlayerView() {
   useEffect(() => {
     if (!detail?.node?.id) return
     const id = detail.node.id
-    const timer = setTimeout(() => fetchSheet(id, viewT, () => say("Couldn't refresh — showing the last thing we saw.")), 300)
+    // a 404 is no failure: that entry isn't on the player's map at this moment, so its sheet (still
+    // the other moment's text) closes; only a real failure keeps the last sheet, and says so
+    const timer = setTimeout(() => fetchSheet(id, viewT, (e) => {
+      if (e?.response?.status === 404) { setDetail(null); say('That is not on your map at this moment', 'info') }
+      else say("Couldn't refresh — showing the last thing we saw.")
+    }), 300)
     return () => clearTimeout(timer)
   }, [viewT]) // eslint-disable-line
   const here = (id) => String(id) === String(mapId || world?.rootMapId)

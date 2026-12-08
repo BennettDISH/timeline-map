@@ -201,8 +201,12 @@ Live tables (the 16 `schema.sql` creates; production held the first 15 as of 202
 - **The lantern** (`worlds.spotlight_node_id`): `spotlightTrail` in `share.js` resolves it at
   CANON by walking down the way players walk up (`walkUp` through visible, present
   placements — a lit node placed both inside a hidden branch and on the root is reached
-  through the root); every step is player-visible, and a secret or out-of-time lit node
-  stops the trail one step short. `POST /worlds/:id/spotlight` returns that trail.
+  through the root); every step is player-visible, and a secret lit node stops the trail
+  one step short. Only its spots alive at canon count: one that stands only in another time
+  (its future place) lights nothing (12-07). `POST /worlds/:id/spotlight` returns that trail.
+- **Ways in from the past**: the Player View loads every map at canon, so Go inside (a sheet's
+  `hasInterior`) and go there (`/locate`) only offer a map that opens at canon as well as at
+  the moment asked (`opensFrom` in `share.js`); a place whose pin ended offers neither (12-07).
 - **Templates**: `worlds.is_template` (set by hand on sample worlds; no UI) makes a world
   clonable by any signed-in user, DM-only content included; cloning is capped at 50 owned
   worlds. The sample keep can be rebuilt from `server/test/sample-world.json` with
