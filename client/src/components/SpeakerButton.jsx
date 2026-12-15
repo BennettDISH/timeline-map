@@ -5,7 +5,8 @@ const WAVES = <><path d="M16 8.5a4.5 4.5 0 0 1 0 7" fill="none" stroke="currentC
 const CROSS = <path d="M16 9l5 6M21 9l-5 6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
 
 // The speaker button in the Player View's top bar, shown only where the DM chose a sound: whether
-// the ambience plays (remembered by the page: on until someone turns it off), mute, and the ambience
+// the ambience plays (remembered by the page: on until someone turns it off; off to start inside another site,
+// todo tmxo9kpvf), mute, and the ambience
 // and effects levels (remembered by the audio module), each only when that sound is here
 // (`hasAmbience`, `hasCues`). The icon is the state: waves when sound is on, a cross when it is
 // muted or the ambience is off. Opening it is a gesture, so it wakes the audio too. `onLevels` hears

@@ -24,6 +24,9 @@ import { isPresent, pickCovering } from '../utils/timeline'
 import { CATS, MARKABLE, cat } from '../utils/categories'
 import '../styles/atlas.scss'
 
+// Inside another site's page (Spellforge's table frame), not a tab of its own
+const inFrame = () => { try { return window.self !== window.top } catch (e) { return true } }
+
 // The dead-link screen: ONLY when the token itself is unknown (or a mangled /p/ URL). A map
 // that is hidden, gone or not built yet is a different thing — the link still works.
 export function DeadLink() {
@@ -81,18 +84,38 @@ function PlayerView() {
   const loadSeq = useRef(0) // only the reply for the map the player is looking at now is painted
   const nodeSeq = useRef(0) // the last pin tapped owns the sheet
   const sheetNext = useRef(null) // a mention's entry on another map: its sheet opens as that map does
-  const [ambOn, setAmbOn] = useFlag('atlas_pv_amb', true) // the DM's ambience, once they chose one: this device can turn it off
+  // the DM's ambience, once they chose one: this device can turn it off. Inside another site (Spellforge's table frame)
+  // it starts off, a setting of its own, until the speaker turns it on (todo tmxo9kpvf)
+  const embedded = inFrame()
+  const [ambOn, setAmbOn] = useFlag(embedded ? 'atlas_pv_amb_framed' : 'atlas_pv_amb', !embedded)
   const [printsOn, setPrintsOn] = useFlag('atlas_pv_prints', false) // 👣 where the party has been: off until asked for
   const audio = getAudio()
   // Only what the DM chose sounds here. A map starts silent, and so do the cues: a silent page opens
   // no sound and fetches no file. `ambienceUrl` is the DM's own, in the <audio> element below; `bed`
   // a stock bed they picked, crossfaded as the player moves between maps. Nothing sounds until the
-  // page's first tap or key; a bed starts then.
+  // tap or key on this page while that map's sound is here, never on a map change alone (todo tmxo9kpvf; his table
+  // 12-14: the map shown changed from afar, by the poll, and on a page tapped earlier its ambience started by
+  // itself, "audio started playing that I had not played"). Once the person has started it here it carries on
+  // as they move between maps, until they turn it off.
   const { url: ambienceUrl, bed, cues: cuesOn, any: soundChosen } = chosenSound(data?.map, world)
   const stockChosen = !!bed || cuesOn
+  const [sounding, setSounding] = useState(false)
+  const soundingRef = useRef(false); soundingRef.current = sounding
+  useEffect(() => { if (!ambOn) setSounding(false) }, [ambOn])
+  // the speaker's Play ambience is the person's own choice: on, it sounds at once
+  const playAmbience = (on) => { setAmbOn(on); setSounding(on) }
   useEffect(() => { if (stockChosen) loadStock() }, [stockChosen])
-  useEffect(() => { audio.bed('ambience', ambOn && !ambienceUrl ? bed : null, 2.4) }, [audio, ambOn, ambienceUrl, bed])
-  // the DM's own ambience: in as the map opens (after the first gesture the browser lets it), out as it closes
+  useEffect(() => { audio.bed('ambience', ambOn && sounding && !ambienceUrl ? bed : null, 2.4) }, [audio, ambOn, sounding, ambienceUrl, bed])
+  // a stock bed waits for this page's own tap or key
+  useEffect(() => {
+    if (!ambOn || ambienceUrl || !bed || sounding) return undefined
+    const tap = () => { audio.unlock(); setSounding(true) }
+    document.addEventListener('pointerdown', tap, true)
+    document.addEventListener('keydown', tap, true)
+    return () => { document.removeEventListener('pointerdown', tap, true); document.removeEventListener('keydown', tap, true) }
+  }, [audio, ambOn, ambienceUrl, bed, sounding])
+  // the DM's own ambience: in on this page's tap or key (at once only when it carries on from the map before), out
+  // as the map closes
   const fading = useRef(null)
   useEffect(() => {
     const a = ambRef.current
@@ -103,9 +126,9 @@ function PlayerView() {
       fading.current = null // a fade-out still running (the same element moving to another map) is cancelled
       if (!a.paused) { rampTo(a, levelOf(audio.prefs), 1800); return }
       a.volume = 0
-      a.play().then(() => { if (!off) { rampTo(a, levelOf(audio.prefs), 1800); setAmbErr(false) } }).catch(() => setAmbErr(true))
+      a.play().then(() => { if (!off) { rampTo(a, levelOf(audio.prefs), 1800); setAmbErr(false); setSounding(true) } }).catch(() => setAmbErr(true))
     }
-    start()
+    if (soundingRef.current) start()
     document.addEventListener('pointerdown', start, true)
     document.addEventListener('keydown', start, true)
     return () => {
@@ -381,7 +404,7 @@ function PlayerView() {
             🕓 {viewT != null ? `${momentLabel(viewT, world.eras, tl.unit)} · the past` : momentLabel(tl.current, world.eras, tl.unit)}
           </span>
         )}
-        {soundChosen && <SpeakerButton hasAmbience={!!ambienceUrl || !!bed} hasCues={cuesOn} ambience={ambOn} onAmbience={setAmbOn} onLevels={ambLevels} trouble={ambErr} />}
+        {soundChosen && <SpeakerButton hasAmbience={!!ambienceUrl || !!bed} hasCues={cuesOn} ambience={ambOn} onAmbience={playAmbience} onLevels={ambLevels} trouble={ambErr} />}
         {ambienceUrl && <audio ref={ambRef} loop preload="none" src={ambienceUrl} />}
       </div>
 
