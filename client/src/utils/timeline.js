@@ -17,6 +17,20 @@ export const pickCovering = (rows, t) => {
   return hit[0]
 }
 
+// Where the Party goes when it moves at moment t: `live` is the footstep it stands in (it closes
+// just before), the new one starts at `start` (one moment later when the live one began right now)
+// and lasts to `end`: as long as the live one did, and never past the next one recorded, so a
+// footstep put in the past doesn't leave the Party in two places from there on. null = still there.
+export function nextFootstep(trail, partyId, t) {
+  const at = (v) => (v == null ? -Infinity : v)
+  const steps = (trail || []).filter((st) => st.nodeId === partyId)
+  const live = steps.filter((st) => isPresent(st, t)).sort((a, b) => at(b.start) - at(a.start))[0] || null
+  const start = live && at(live.start) === t ? t + 1 : t
+  const ends = steps.filter((st) => st !== live && at(st.start) > t).map((st) => st.start - 1)
+  if (live?.end != null) ends.push(live.end)
+  return { live, start, end: ends.length ? Math.max(start, Math.min(...ends)) : null }
+}
+
 // The period text that covers moment t. A blank period is no story yet: the description stands.
 export const coveringFact = (facts, t) => pickCovering((facts || []).filter((f) => f.body?.trim()), t)
 

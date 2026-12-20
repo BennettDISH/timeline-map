@@ -51,6 +51,21 @@ test('a track not measured yet prints the whole name, as the bar always did', ()
   assert.deepEqual(label('Session 13', 13, 0), { text: 'Session 13', tight: false });
 });
 
+test('a footstep put in the past ends where the next one begins; one put now stays open', async () => {
+  const { nextFootstep } = await import(require('node:url').pathToFileURL(require('node:path').join(__dirname, '..', '..', 'client', 'src', 'utils', 'timeline.js')).href);
+  const step = (id, start, end) => ({ id, nodeId: 1, start, end });
+  const trail = [step(1, 10, 19), step(2, 20, 29), step(3, 30, null), { id: 9, nodeId: 2, start: 15, end: 16 }];
+  const go = (t, list = trail) => { const { live, start, end } = nextFootstep(list, 1, t); return [live?.id ?? null, start, end]; };
+  assert.deepEqual(go(37), [3, 37, null]);
+  assert.deepEqual(go(30), [3, 31, null], 'the live one began right now: one moment later');
+  assert.deepEqual(go(24), [2, 24, 29], 'back in the second one: until the third begins');
+  assert.deepEqual(go(5), [null, 5, 9], 'before the story: until the first one');
+  assert.deepEqual(go(12, [step(1, 10, null), step(2, 20, null)]), [1, 12, 19], 'an open one stops at the next too');
+  assert.deepEqual(go(12, [step(1, 10, 14), step(2, 20, null)]), [1, 12, 14], 'a gap in the trail stays a gap');
+  assert.deepEqual(go(5, [step(1, 5, 5), step(2, 6, null)]), [1, 6, 6], 'never ends before it starts');
+  assert.deepEqual(go(5, []), [null, 5, null]);
+});
+
 test('with no canvas the measure is an estimate, not a failure', () => {
   assert.ok(textWidth('S13', null) > 0);
 });

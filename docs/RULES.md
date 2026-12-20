@@ -336,7 +336,8 @@ Live tables (the 16 `schema.sql` creates; production held the first 15 as of 202
   **The party moves by footsteps**: right-click → "👣 The party moves here" (or the Party's
   inspector "Next footstep here", or placing the Party) ends the live footstep at the lens
   moment and POSTs a new placement with `start_time` (the placements POST accepts
-  `start_time`/`end_time`), growing the clock if needed; the lens and selection follow. With
+  `start_time`/`end_time`), which lasts until the next footstep recorded, if any
+  (`nextFootstep`, `utils/timeline.js`), growing the clock if needed; the lens and selection follow. With
   the clock off, one party pin (the latest footstep) and no prints. "＋ Next session" shows
   only in footstep worlds (or where a Session era exists), follows the last SESSION era and
   numbers past the highest. A placement of a shared node can be hidden on ONE map

@@ -16,7 +16,7 @@ import Regions, { regionIdAt, styleOf, STYLE_KEYS, OUTLINE_PRESETS } from '../co
 import { momentLabel, sessionOf, sessionColor, partyNeighbors, spanLabel, sessionLabel, stepTag, sessionNum, latestSession } from '../utils/moment'
 import { cleanRing, centroid } from '../utils/geometry'
 import { cat } from '../utils/categories'
-import { isPresent, pickCovering } from '../utils/timeline'
+import { isPresent, nextFootstep, pickCovering } from '../utils/timeline'
 import { ago } from '../utils/format'
 import MapTree from '../components/atlas/MapTree'
 import SessionNotes from '../components/atlas/SessionNotes'
@@ -631,8 +631,8 @@ function AtlasWorkspace() {
   })
   // ---- the Party's next footstep --------------------------------------------------
   // One click moves the table: the live footstep ends at the lens moment, a new one starts
-  // at the click (one moment later if the live step began right now), the clock grows if it
-  // must, and the lens and selection follow. Footsteps are recorded, never re-dragged.
+  // at the click (one moment later if the live step began right now) and lasts until the next
+  // one recorded, the clock grows if it must, and the lens and selection follow. Footsteps are recorded, never re-dragged.
   const partyMoveHere = (x, y) => once('party', async () => {
     if (!tl?.enabled) { setFlash({ kind: 'info', text: 'Footsteps need the clock — turn the timeline on first (⚙ on the timebar)' }); return }
     let partyId = trail.find((st) => st.nodeId)?.nodeId
@@ -642,13 +642,11 @@ function AtlasWorkspace() {
     }
     if (!partyId) { setFlash({ kind: 'info', text: 'There is no Party entry yet — make one with the ⚑ The party category, then place it' }); return }
     const t = Math.round(lens)
-    const at = (v) => (v == null ? -Infinity : v)
-    const live = trail.filter((st) => st.nodeId === partyId && isPresent(st, t)).sort((a, b) => at(b.start) - at(a.start))[0]
-    const startAt = live && at(live.start) === t ? t + 1 : t
+    const { live, start: startAt, end: endAt } = nextFootstep(trail, partyId, t)
     try {
       if (live && (live.end == null || live.end >= startAt)) await track(atlasService.patchPlacement(live.id, { end_time: startAt - 1 }), "Couldn't close the last footstep")
       if ((tl.max ?? 0) < startAt) await track(atlasService.patchWorld(worldId, { timeline_max_time: startAt }), "Couldn't grow the clock")
-      const r = await track(atlasService.placeNode(mapId, { node_id: partyId, x, y, start_time: startAt, end_time: null }), "Couldn't record the footstep")
+      const r = await track(atlasService.placeNode(mapId, { node_id: partyId, x, y, start_time: startAt, end_time: endAt }), "Couldn't record the footstep")
       setTrailTick((v) => v + 1)
       await refreshWorldMeta()
       await refreshMap()
