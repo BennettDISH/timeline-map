@@ -18,7 +18,9 @@ const CAPS = { images: 8, maps: 8, nodes: 60, links: 100, eras: 8, backdrops: 10
 const STANCES = ['friend', 'neutral', 'foe'];
 
 const s = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
-const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
+// a number (or one written as a string), else null. Number(null), Number('') and Number(false) are 0,
+// and the mind writes "start": null for "always": null must stay none, never become moment 0
+const num = (v) => ((typeof v === 'number' || (typeof v === 'string' && v.trim() !== '')) && Number.isFinite(Number(v)) ? Number(v) : null);
 
 // ---- validation ------------------------------------------------------------------
 // Normalizes the batch IN PLACE (clamps coords/times, defaults, trims) and returns a list

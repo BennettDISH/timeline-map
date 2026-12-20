@@ -62,3 +62,22 @@ test('a sound batch still validates clean', () => {
   assert.deepEqual(validateBatch(b, world), []);
   assert.equal(b.nodes[0].placements.length, 1);
 });
+test('null is an open end: "from 60 on" stays so, and a null start sets the standing backdrop', () => {
+  const b = { summary: 'ok',
+    images: [{ key: 'i', kind: 'backdrop', prompt: 'a moor' }],
+    nodes: [{ key: 'n1', title: 'A place', pin_size: null,
+      placements: [{ map: 1, x: null, y: null, start: 60, end: null }, { map: 1, start: null, end: 60 }, { map: 1, start: null, end: null }],
+      facts: [{ body: 'Burned down', start: 60, end: null }] }],
+    maps: [{ key: 'm1', title: 'Inside', owner: 'n1', focus_start: null, focus_end: null }, { key: 'm2', title: 'Under', owner: 5, focus_start: null, focus_end: 60 }],
+    enrich: [{ node: 7, facts: [{ body: 'Gone', start: 60, end: null }], place: [{ map: 1, start: 60, end: null }] }],
+    backdrops: [{ map: 1, image: 'i', start: null, end: null }, { map: 1, image: 'i', start: 60, end: null }],
+    eras: [{ name: 'The quiet', start: null, end: null }] };
+  assert.deepStrictEqual(validateBatch(b, world), []);
+  const span = (o) => [o.start, o.end];
+  assert.deepStrictEqual(b.nodes[0].placements.map(span), [[60, null], [null, 60], [null, null]]);
+  assert.deepStrictEqual([b.nodes[0].placements[0].x, b.nodes[0].placements[0].y, b.nodes[0].pin_size], [50, 50, 64], 'no spot is the middle, no size the usual one');
+  assert.deepStrictEqual([b.nodes[0].facts[0], b.enrich[0].facts[0], b.enrich[0].place[0]].map(span), [[60, null], [60, null], [60, null]]);
+  assert.deepStrictEqual(b.maps.map((m) => [m.focus_start, m.focus_end]), [[null, null], [null, 60]]);
+  assert.deepStrictEqual(b.backdrops.map(span), [[null, null], [60, null]], 'a null start sets the standing backdrop');
+  assert.deepStrictEqual(b.eras.map(span), [[0, 100]], 'an era with no bounds spans the clock');
+});
