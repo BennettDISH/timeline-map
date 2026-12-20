@@ -602,47 +602,13 @@ async function discardBatch({ worldId, batchId }) {
   const client = await pool.connectTx();
   try {
     await client.query('BEGIN');
-    // What the batch wrote INTO existing things goes back first — while the field still
-    // holds exactly what the batch wrote: a line the DM edited since is theirs and stays.
-    // (Batches from before this rule carry plain ids and no `wrote`; those revert as before.)
-    const appended = (prev, wrote) => (prev == null || prev === '' ? wrote : `${prev}\n${wrote}`);
-    for (const mb of (c.mapBases || [])) {
-      if (mb.wrote == null) await client.query('UPDATE maps SET image_id=(SELECT id FROM images WHERE id=$1) WHERE id=$2', [mb.prev, mb.map]);
-      else await client.query('UPDATE maps SET image_id=(SELECT id FROM images WHERE id=$1) WHERE id=$2 AND image_id IS NOT DISTINCT FROM $3', [mb.prev, mb.map, mb.wrote]);
-    }
-    for (const ei of (c.enrichedImages || [])) {
-      if (ei.wrote == null) await client.query(
-        `UPDATE nodes SET image_id=(SELECT id FROM images WHERE id=$1), pin=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$3`,
-        [ei.prevImage, ei.prevPin, ei.node]);
-      else await client.query(
-        `UPDATE nodes SET image_id=(SELECT id FROM images WHERE id=$1), pin=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$3 AND image_id IS NOT DISTINCT FROM $4`,
-        [ei.prevImage, ei.prevPin, ei.node, ei.wrote]);
-    }
-    for (const eb of (c.enrichedBodies || [])) {
-      const id = typeof eb === 'number' ? eb : eb.node, wrote = typeof eb === 'number' ? null : eb.wrote;
-      if (wrote == null) await client.query(`UPDATE nodes SET body=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=$1`, [id]);
-      else await client.query(`UPDATE nodes SET body=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND body=$2`, [id, wrote]);
-    }
-    for (const en of (c.enrichedNotes || [])) {
-      const id = typeof en === 'number' ? en : en.node, wrote = typeof en === 'number' ? null : en.wrote;
-      if (wrote == null) await client.query(`UPDATE nodes SET dm_note=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=$1`, [id]);
-      else await client.query(`UPDATE nodes SET dm_note=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND dm_note=$2`, [id, wrote]);
-    }
-    for (const na of (c.noteAppends || [])) {
-      if (na.wrote == null) await client.query('UPDATE nodes SET dm_note=$1, updated_at=CURRENT_TIMESTAMP WHERE id=$2', [na.prev, na.node]);
-      else await client.query('UPDATE nodes SET dm_note=$1, updated_at=CURRENT_TIMESTAMP WHERE id=$2 AND dm_note=$3', [na.prev, na.node, appended(na.prev, na.wrote)]);
-    }
-    for (const sc of (c.stanceChanges || [])) {
-      if (sc.wrote == null) await client.query('UPDATE nodes SET stance=$1, updated_at=CURRENT_TIMESTAMP WHERE id=$2', [sc.prev, sc.node]);
-      else await client.query('UPDATE nodes SET stance=$1, updated_at=CURRENT_TIMESTAMP WHERE id=$2 AND stance IS NOT DISTINCT FROM $3', [sc.prev, sc.node, sc.wrote]);
-    }
-    for (const ma of (c.mapNoteAppends || [])) {
-      if (ma.wrote == null) await client.query('UPDATE maps SET dm_note=$1, updated_at=CURRENT_TIMESTAMP WHERE id=$2', [ma.prev, ma.map]);
-      else await client.query('UPDATE maps SET dm_note=$1, updated_at=CURRENT_TIMESTAMP WHERE id=$2 AND dm_note=$3', [ma.prev, ma.map, appended(ma.prev, ma.wrote)]);
-    }
-    // granted asks revert too: moves go home (if home still exists), rewrites restore, dropped eras rise again
+    // Everything goes back newest first, the way it was written: a field two writes touched (two
+    // lines on one note, a note filled and then added to, a pin moved twice) only holds exactly
+    // what the older write left once the newer one is taken back.
+    const back = (list) => [...(list || [])].reverse();
+    // granted asks came last, so they revert first: moves go home (if home still exists), rewrites restore, dropped eras rise again
     if (b.asks_state === 'allowed') {
-      for (const u of (b.asks_undo || [])) {
+      for (const u of back(b.asks_undo)) {
         if (u.op === 'move') {
           const r = u.shape === undefined
             ? await client.query(
@@ -677,6 +643,44 @@ async function discardBatch({ worldId, batchId }) {
       }
       // never back: a new era on a deleted one's id would stand where that one's undo puts it
       await client.query(`SELECT setval(pg_get_serial_sequence('eras','id'), GREATEST((SELECT COALESCE(MAX(id),1) FROM eras), (SELECT last_value FROM eras_id_seq)))`);
+    }
+    // What the batch wrote INTO existing things goes back first — while the field still
+    // holds exactly what the batch wrote: a line the DM edited since is theirs and stays.
+    // (Batches from before this rule carry plain ids and no `wrote`; those revert as before.)
+    const appended = (prev, wrote) => (prev == null || prev === '' ? wrote : `${prev}\n${wrote}`);
+    for (const mb of back(c.mapBases)) {
+      if (mb.wrote == null) await client.query('UPDATE maps SET image_id=(SELECT id FROM images WHERE id=$1) WHERE id=$2', [mb.prev, mb.map]);
+      else await client.query('UPDATE maps SET image_id=(SELECT id FROM images WHERE id=$1) WHERE id=$2 AND image_id IS NOT DISTINCT FROM $3', [mb.prev, mb.map, mb.wrote]);
+    }
+    for (const ei of back(c.enrichedImages)) {
+      if (ei.wrote == null) await client.query(
+        `UPDATE nodes SET image_id=(SELECT id FROM images WHERE id=$1), pin=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$3`,
+        [ei.prevImage, ei.prevPin, ei.node]);
+      else await client.query(
+        `UPDATE nodes SET image_id=(SELECT id FROM images WHERE id=$1), pin=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$3 AND image_id IS NOT DISTINCT FROM $4`,
+        [ei.prevImage, ei.prevPin, ei.node, ei.wrote]);
+    }
+    for (const eb of (c.enrichedBodies || [])) {
+      const id = typeof eb === 'number' ? eb : eb.node, wrote = typeof eb === 'number' ? null : eb.wrote;
+      if (wrote == null) await client.query(`UPDATE nodes SET body=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=$1`, [id]);
+      else await client.query(`UPDATE nodes SET body=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND body=$2`, [id, wrote]);
+    }
+    for (const na of back(c.noteAppends)) {
+      if (na.wrote == null) await client.query('UPDATE nodes SET dm_note=$1, updated_at=CURRENT_TIMESTAMP WHERE id=$2', [na.prev, na.node]);
+      else await client.query('UPDATE nodes SET dm_note=$1, updated_at=CURRENT_TIMESTAMP WHERE id=$2 AND dm_note=$3', [na.prev, na.node, appended(na.prev, na.wrote)]);
+    }
+    for (const en of (c.enrichedNotes || [])) {
+      const id = typeof en === 'number' ? en : en.node, wrote = typeof en === 'number' ? null : en.wrote;
+      if (wrote == null) await client.query(`UPDATE nodes SET dm_note=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=$1`, [id]);
+      else await client.query(`UPDATE nodes SET dm_note=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND dm_note=$2`, [id, wrote]);
+    }
+    for (const sc of back(c.stanceChanges)) {
+      if (sc.wrote == null) await client.query('UPDATE nodes SET stance=$1, updated_at=CURRENT_TIMESTAMP WHERE id=$2', [sc.prev, sc.node]);
+      else await client.query('UPDATE nodes SET stance=$1, updated_at=CURRENT_TIMESTAMP WHERE id=$2 AND stance IS NOT DISTINCT FROM $3', [sc.prev, sc.node, sc.wrote]);
+    }
+    for (const ma of back(c.mapNoteAppends)) {
+      if (ma.wrote == null) await client.query('UPDATE maps SET dm_note=$1, updated_at=CURRENT_TIMESTAMP WHERE id=$2', [ma.prev, ma.map]);
+      else await client.query('UPDATE maps SET dm_note=$1, updated_at=CURRENT_TIMESTAMP WHERE id=$2 AND dm_note=$3', [ma.prev, ma.map, appended(ma.prev, ma.wrote)]);
     }
     // then what the batch made goes, as a unit (nodes cascade their own placements, links,
     // facts and interiors; a kept painting is left in the gallery)

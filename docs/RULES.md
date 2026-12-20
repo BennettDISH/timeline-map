@@ -462,6 +462,7 @@ everything since is polish, the 2026-09-26 cleanup (`docs/cleanup/`) and the wis
   The image picker's ✦ Paint button remains the precise one-click paint path.
 - Contract bookkeeping records WHAT the batch wrote (`wrote`) next to what it replaced
   (`prev`); Unmake reverts a field only while it still holds exactly that (compare-and-set),
+  newest write first (the granted asks, then the batch's own), so a thing written on twice goes all the way back,
   so the DM's later edits survive, and the mind's message for the batch gets an "↩ Unmade"
   line. A failed apply is stored as "⚠ Nothing was changed: …" and writes no lore. The DM's
   message is stored BEFORE the model call, so a failed turn keeps it. Messages over 12,000

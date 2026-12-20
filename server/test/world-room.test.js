@@ -300,6 +300,34 @@ test('a world keeps its newest 500 tombstones, and only its own go', async () =>
   assert.strictEqual((await call(1, 'POST', `/api/atlas/undo/${del.body.undoId}`)).status, 200, 'the newest is still there to undo');
 });
 
+test('Unmake takes back everything a batch wrote, also where it wrote on one thing twice', async () => {
+  const { validateBatch, applyBatch, allowAsks, discardBatch } = require('../forge/contract');
+  const w = await fresh();
+  await pool.query(`UPDATE nodes SET dm_note='Mine' WHERE id = ANY($1)`, [[w.b, w.c]]);
+  await pool.query(`UPDATE maps SET dm_note='Map mine' WHERE id=$1`, [w.map]);
+  await pool.query('INSERT INTO placements (node_id, map_id, x, y) VALUES ($1,$2,5,6)', [w.c, w.map]);
+  const state = async () => ({
+    nodes: await rows('SELECT title, body, dm_note, stance FROM nodes WHERE world_id=$1 ORDER BY id', [w.id]),
+    maps: await rows('SELECT dm_note FROM maps WHERE world_id=$1 ORDER BY id', [w.id]),
+    pins: (await rows('SELECT map_id, x, y FROM placements WHERE node_id=$1', [w.c])).map((p) => [p.map_id, Number(p.x), Number(p.y)]),
+  });
+  const before = await state();
+  const batch = { summary: 'a recap',
+    enrich: [{ node: w.a, body: 'Filled', dm_note: 'Filled', dm_note_append: 'and added to', stance: 'friend' },
+      { node: w.a, stance: 'foe' }, { node: w.b, dm_note_append: 'one' }, { node: w.b, dm_note_append: 'two' }, { node: w.c, dm_note_append: 'a line' }],
+    enrich_maps: [{ map: w.map, dm_note_append: 'one' }, { map: w.map, dm_note_append: 'two' }],
+    asks: [{ op: 'edit', node: w.c, title: 'Renamed', dm_note: 'Rewritten' }, { op: 'edit', node: w.c, title: 'Renamed again' },
+      { op: 'move', node: w.c, map: w.map, x: 50, y: 50 }, { op: 'move', node: w.c, map: w.map, x: 70, y: 70, to_map: w.map2 }] };
+  assert.deepStrictEqual(validateBatch(batch, {}), []);
+  const { batchId } = await applyBatch({ worldId: w.id, userId: 1, batch });
+  assert.strictEqual((await allowAsks({ worldId: w.id, batchId })).granted, 4);
+  assert.deepStrictEqual((await state()).pins, [[w.map2, 70, 70]]);
+  assert.strictEqual((await discardBatch({ worldId: w.id, batchId })).ok, true);
+  const after = await state();
+  for (const n of after.nodes) { n.body = n.body || null; n.dm_note = n.dm_note || null; }
+  assert.deepStrictEqual(after, before);
+});
+
 test("a Forge batch is counted as its adds are, before any painting (contract.roomForBatch)", async () => {
   const { roomForBatch } = require('../forge/contract');
   const w = await fresh();
