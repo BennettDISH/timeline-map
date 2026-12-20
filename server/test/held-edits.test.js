@@ -109,3 +109,19 @@ test('the save that finds the sign-in lapsed is kept for after signing in, with 
   held.lives.flush(); held.notes.flush();
   await until(() => !unsavedItems(held).length, 'signed in again, they all land');
 });
+
+test('edits put back after signing in again survive a connection that is gone at that moment', async () => {
+  const { heldEdits } = await util('heldEdits.js');
+  const { unsavedItems, putBack } = await util('unsaved.js');
+  const s = server();
+  const held = {};
+  for (const kind of ['nodes', 'lives', 'notes']) held[kind] = heldEdits({ send: (id, patch) => s.send(`${kind} ${id}`, patch), pause: 1, again: 20 });
+  const kept = [{ nodeId: 1, patch: { body: 'Half a page' } }, { nodeId: 2, patch: { title: 'Inn' } }, { placementId: 7, patch: { start_time: 30 } }, { mapId: 3, patch: { dm_note: 'The plan' } }];
+  s.down = true;
+  assert.strictEqual(putBack([...kept, null, { nodeId: 9 }, { other: 1, patch: {} }], held), 4);
+  await until(() => s.calls.length >= 4, 'they all go out');
+  assert.deepStrictEqual(unsavedItems(held), kept, 'none of them is lost');
+  s.down = false;
+  await until(() => !unsavedItems(held).length, 'they land');
+  assert.deepStrictEqual(s.stored, { 'nodes 1': { body: 'Half a page' }, 'nodes 2': { title: 'Inn' }, 'lives 7': { start_time: 30 }, 'notes 3': { dm_note: 'The plan' } });
+});

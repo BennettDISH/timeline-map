@@ -32,7 +32,7 @@ import { voiceLine, markersLine, roomLine } from '../utils/allowance'
 import { clampPct, wholeOr, periodBlur, REVERSED, keyAct, stackOffsets, coveringFact, trunc, isPhone, BREAKPOINTS } from '../components/atlas/helpers'
 import { readPref, writePref, useFlag, useColumnResize, useDismiss } from '../hooks/prefs'
 import { useHeldEdits } from '../hooks/useHeldEdits'
-import { unsavedItems, unsavedUrl } from '../utils/unsaved'
+import { unsavedItems, unsavedUrl, putBack } from '../utils/unsaved'
 import '../styles/atlas.scss'
 
 function AtlasWorkspace() {
@@ -189,20 +189,33 @@ function AtlasWorkspace() {
   // it, whatever the DM goes on to
   const nodes = useHeldEdits({
     send: (nodeId, patch, retried) => track(atlasService.patchNode(nodeId, patch), retried ? "Still couldn't save — will keep trying" : "Couldn't save — will retry"),
-    onRefused: () => loadMap(false), // refused for what it is (not a kind, a name left empty): back to the stored value, no retry
+    onSent: () => restored(true),
+    onRefused: () => { restored(false); loadMap(false) }, // refused for what it is (not a kind, a name left empty): back to the stored value, no retry
   })
   const lives = useHeldEdits({
     together: true,
     send: (placementId, patch) => track(atlasService.patchPlacement(placementId, patch), "Couldn't save the lifespan — will retry"),
-    onSent: () => setTrailTick((t) => t + 1),
-    onRefused: () => loadMap(false), // a reversed or non-whole bound: the stored lifespan comes back
+    onSent: () => { setTrailTick((t) => t + 1); restored(true) },
+    onRefused: () => { restored(false); loadMap(false) }, // a reversed or non-whole bound: the stored lifespan comes back
   })
   const notes = useHeldEdits({
     pause: 600,
     send: (id, patch) => track(atlasService.patchMap(id, patch), "Couldn't save the map notes — will retry"),
-    onSent: (id, patch) => setMapData((d) => (d && d.map?.id === id) ? { ...d, map: { ...d.map, dmNote: patch.dm_note } } : d),
+    onSent: (id, patch) => { setMapData((d) => (d && d.map?.id === id) ? { ...d, map: { ...d.map, dmNote: patch.dm_note } } : d); restored(true) },
+    onRefused: () => restored(false),
   })
   heldRef.current = { nodes, lives, notes }
+  // the edits put back after signing in again: once the server has answered for them all, the DM hears it
+  const restoring = useRef(null)
+  const restored = (landed) => {
+    const r = restoring.current
+    if (!r) return
+    if (landed) r.landed += 1
+    if ((r.left -= 1) > 0) return
+    restoring.current = null
+    if (r.landed) setFlash({ kind: 'ok', text: `Restored ${r.landed} unsaved ${r.landed === 1 ? 'edit' : 'edits'} from your last session` })
+    refreshMap()
+  }
   // a map as the server sent it, with what it has not taken yet still on it
   const overHeld = (d) => ({
     ...d, placements: d.placements.map((p) => {
@@ -731,12 +744,7 @@ function AtlasWorkspace() {
     try { s = JSON.parse(raw) } catch (e) { localStorage.removeItem('atlas_unsaved'); return }
     if (String(s.worldId) !== String(worldId)) return
     localStorage.removeItem('atlas_unsaved')
-    const calls = s.items.map((it) => (it.nodeId != null ? atlasService.patchNode(it.nodeId, it.patch)
-      : it.placementId != null ? atlasService.patchPlacement(it.placementId, it.patch)
-        : atlasService.patchMap(it.mapId, it.patch)))
-    track(Promise.all(calls), "Couldn't restore your unsaved edits")
-      .then(() => { setFlash({ kind: 'ok', text: `Restored ${s.items.length} unsaved ${s.items.length === 1 ? 'edit' : 'edits'} from your last session` }); refreshMap() })
-      .catch(() => {})
+    restoring.current = { left: putBack(s.items, heldRef.current), landed: 0 }
   }, [worldId]) // eslint-disable-line
   // Reveal happens on the server against the CURRENT text, so a stale tab can never wipe
   // a description typed elsewhere; the pending note is flushed first
