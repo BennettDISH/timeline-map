@@ -154,7 +154,7 @@ function AtlasWorkspace() {
 
   const loadSeq = useRef(0)               // the newest map request wins; a slower older reply is dropped
   const worldSeq = useRef(0)              // the same for the world's own facts (its clock, eras and session notes)
-  const heldRef = useRef({})              // what the server has not taken yet: entries, lifespans, map and session notes (utils/heldEdits.js)
+  const heldRef = useRef({})              // what the server has not taken yet: entries and their period texts, lifespans, map and session notes (utils/heldEdits.js)
   const allHeld = () => Object.values(heldRef.current)
   const busy = useRef(new Set())          // one click does one thing: create buttons ignore re-entry
   const inflight = useRef(0)
@@ -212,7 +212,16 @@ function AtlasWorkspace() {
     onSent: (id, patch) => { setWorld((w) => w && ({ ...w, eras: withNotes(w.eras, id, patch) })); refreshWorldMeta(); restored(true) },
     onRefused: () => { refreshWorldMeta(); restored(false) },
   })
-  heldRef.current = { nodes, lives, notes, eras: eraNotes }
+  const factTexts = useHeldEdits({ // a period's text: typed, then sent when its box is left
+    send: (id, patch) => track(atlasService.patchFact(id, patch), "Couldn't save the entry — will retry"),
+    onSent: (id, patch) => {
+      setNodeDetail((d) => ({ ...d, facts: d.facts.map((f) => (f.id === id ? { ...f, ...patch } : f)) }))
+      if (focusIdRef.current) reloadNodeDetail(focusIdRef.current)
+      restored(true)
+    },
+    onRefused: () => { if (focusIdRef.current) reloadNodeDetail(focusIdRef.current); restored(false) },
+  })
+  heldRef.current = { nodes, lives, notes, eras: eraNotes, facts: factTexts }
   // the edits put back after signing in again: once the server has answered for them all, the DM hears it
   const restoring = useRef(null)
   const restored = (landed) => {
@@ -2089,6 +2098,7 @@ function AtlasWorkspace() {
               onFootstep={sel && fn.category === 'party' && tl?.enabled ? () => partyMoveHere(sel.x, sel.y) : undefined}
               onFactAdd={() => factAdd(fn.id)}
               onFactPatch={(id, d) => factPatch(fn.id, id, d)}
+              heldFact={(id) => factTexts.of(id)?.body} onFactType={(id, body) => factTexts.edit(id, { body }, true)} onFactLeave={factTexts.flush}
               onFactDelete={(id) => factDelete(fn.id, id)}
               links={nodeDetail} onLink={() => setNodePicker('link')} onUnlink={removeLink} onLabel={labelLink} onJump={jump}
               onVis={(v) => saveNode(fn.id, { visibility: v })}

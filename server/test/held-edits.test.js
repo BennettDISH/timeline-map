@@ -154,3 +154,21 @@ test('session notes that could not save are kept with the rest, for a switch of 
   await until(() => !eras.busy(), 'and when put back');
   assert.deepStrictEqual(s.stored, { 4: { recap_note: '<p>They won</p>' }, 5: { prep_note: '<p>Next time</p>' } });
 });
+
+test('a period text is kept from its first letter, though it is sent only when its box is left', async () => {
+  const { heldEdits } = await util('heldEdits.js');
+  const { unsavedItems, unsavedUrl, putBack } = await util('unsaved.js');
+  const s = server();
+  const facts = heldEdits({ send: s.send, pause: 1, again: 20 });
+  facts.edit(8, { body: 'The gate is sh' }, true);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepStrictEqual([s.calls.length, facts.of(8)], [0, { body: 'The gate is sh' }]);
+  const items = unsavedItems({ facts });
+  assert.deepStrictEqual([items, unsavedUrl(items[0])], [[{ factId: 8, patch: { body: 'The gate is sh' } }], '/api/atlas/facts/8']);
+  facts.edit(8, { body: 'The gate is shut' }, true);
+  assert.strictEqual(await facts.flush(), true);
+  assert.deepStrictEqual([s.calls.length, s.stored], [1, { 8: { body: 'The gate is shut' } }]);
+  putBack(items, { facts });
+  await until(() => !facts.busy(), 'it lands when put back');
+  assert.strictEqual(s.stored[8].body, 'The gate is sh');
+});

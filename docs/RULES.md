@@ -179,13 +179,17 @@ Live tables (the 16 `schema.sql` creates; production held the first 15 as of 202
   (never a 500). Share map ids are parsed once (`intId`) and a player marker lands in one
   statement.
 - **Autosave contract** (`AtlasWorkspace.jsx`): every write goes through `track()` so the
-  header chip is honest. Node fields, lifespans and map notes each have their OWN debounce
-  clock and pending payload (`flushSave`/`flushLife`/`flushNote`, `flushAll` on unmount and
-  before navigation). A refused node save is never dropped: it waits in `failedPatches`
-  under anything typed since and is retried every 5 s, and the chip stays on "Not saved"
-  until it lands. `pagehide` flushes what is pending with keepalive fetches. A dead session
-  (`atlas:auth-expired` from `http.js`) stashes pending edits in `localStorage.atlas_unsaved`
-  and the next visit to that world re-applies them; `authenticateToken` slides the session
+  header chip is honest. What is typed is held until the server has it: entries, lifespans,
+  map notes, session notes and period texts are each one set of `heldEdits` (`utils/heldEdits.js`),
+  one patch per thing. A patch goes out after a pause, or at once when the DM goes on to
+  something else (`flushAll` on unmount and before navigation), one request at a time for each
+  thing, so an older one never lands on a newer. A save that didn't get through is never
+  dropped: it waits under anything typed since and is retried every 5 s, and the chip stays on
+  "Not saved" until it lands. The boxes show what is held over what the server sent. `pagehide`
+  sends everything held, a save under way included, with keepalive fetches. A dead session
+  (`atlas:auth-expired` from `http.js`) stashes the same list in `localStorage.atlas_unsaved`
+  (`utils/unsaved.js`) and the next visit to that world puts it back as held edits;
+  `authenticateToken` slides the session
   with an `X-Refreshed-Token` header that `http.js` adopts only when it is a LATER token for
   the same account (`adoptToken`), and every signed-in answer is `Cache-Control: no-store` and
   never a 304: a browser hands a stored response's headers back on a 304, so a cached refresh
@@ -764,7 +768,8 @@ and the two areas no pass tested are in `docs/ROADMAP.md`.
   before its start is refused, and a PATCH of one bound is judged against the STORED other
   bound. The client HOLDS a reversed pair instead of sending it (a hint under the inputs,
   `periodBlur` / `setLifespan` in AtlasWorkspace) and never retries a refused (4xx) save:
-  the stored value comes back (`refused()` in `services/http.js`).
+  the stored value comes back (`refused()` in `utils/heldEdits.js`; a 401, 408 or 429 says
+  nothing about the edit and is no refusal).
 - Ids have one spelling: `router.param` answers 404 for `60.0`, `abc`, `-1` in every router.
   A map opened under the wrong world redirects to its own (the map payload carries `worldId`).
 - One world-name rule on every path (create, rename, clone): text of 1–255 characters, unique

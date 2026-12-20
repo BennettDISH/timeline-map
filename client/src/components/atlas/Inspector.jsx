@@ -11,7 +11,20 @@ import { voiceLine } from '../../utils/allowance'
 // The editor (the right-hand panel in Edit posture): one selected placement and its node.
 // Every save goes through the callbacks the workspace passes in; this file holds no service calls.
 
-export default function Inspector({ p, stray, partyExists, voicesErr, onVoicesRetry, onSave, onCat, onClaim, autoFocusTitle, onTitleFocused, onOpen, onCreate, onRemoveInterior, leadsTo, onLeadTo, onImage, onRemoveImage, timeline, eras, onLifespan, facts, factsOf, nowT, nowLabel, hiddenHere, onHideHere, onFootstep, onFactAdd, onFactPatch, onFactDelete, links, onLink, onUnlink, onLabel, onJump, onVis, onRemoveHere, onPlaceHere, onDelete, spotlit, onSpotlight, onStance, voiceOn, voices, voiceMeta, onVoice, onSay, onClearLine, onReveal, hasOutline, onOutline, onClearOutline, outlineKind, onOutlineKind, outlineStyle, onOutlineStyle, worldId, moment, onMention, onGoMention, mentionLabel }) {
+// A period's own text. It is saved when the box is left; until the server has it, what is typed is
+// the workspace's (heldText: utils/heldEdits.js), so the panel opening afresh under it (the Forge
+// answered, a save came back) or a save that fails never takes it away.
+function PeriodText({ f, heldText, onType, onLeave, box }) {
+  const [, redraw] = useState(0)
+  return (
+    <MentionBox {...box}>
+      <textarea rows="2" value={heldText(f.id) ?? f.body ?? ''} placeholder="How it reads during this period…"
+        onChange={(e) => { onType(f.id, e.target.value); redraw((n) => n + 1) }} onBlur={onLeave} />
+    </MentionBox>
+  )
+}
+
+export default function Inspector({ p, stray, partyExists, voicesErr, onVoicesRetry, onSave, onCat, onClaim, autoFocusTitle, onTitleFocused, onOpen, onCreate, onRemoveInterior, leadsTo, onLeadTo, onImage, onRemoveImage, timeline, eras, onLifespan, facts, factsOf, nowT, nowLabel, hiddenHere, onHideHere, onFootstep, onFactAdd, onFactPatch, heldFact, onFactType, onFactLeave, onFactDelete, links, onLink, onUnlink, onLabel, onJump, onVis, onRemoveHere, onPlaceHere, onDelete, spotlit, onSpotlight, onStance, voiceOn, voices, voiceMeta, onVoice, onSay, onClearLine, onReveal, hasOutline, onOutline, onClearOutline, outlineKind, onOutlineKind, outlineStyle, onOutlineStyle, worldId, moment, onMention, onGoMention, mentionLabel }) {
   const seedOf = (pp) => ({ title: pp.node.title, body: pp.node.body || '', note: pp.node.dmNote || '', line: pp.node.voiceLine || '', vstyle: pp.node.voiceStyle || '', start: pp.start ?? '', end: pp.end ?? '' })
   const [title, setTitle] = useState(p.node.title)
   const [body, setBody] = useState(p.node.body || '')
@@ -202,10 +215,8 @@ export default function Inspector({ p, stray, partyExists, voicesErr, onVoicesRe
                 <button className="lx" title="Remove this period's text" aria-label="Remove this period's text" onClick={() => onFactDelete(f.id)}>✕</button>
               </div>
               {factHint === f.id && <div className="muted warn">{REVERSED}</div>}
-              <MentionBox worldId={worldId} exclude={n.id} moment={moment} canThread onPicked={onMention}>
-                <textarea key={`b${f.body}`} rows="2" defaultValue={f.body} placeholder="How it reads during this period…"
-                  onBlur={(e) => { if (e.target.value !== f.body) onFactPatch(f.id, { body: e.target.value }) }} />
-              </MentionBox>
+              <PeriodText f={f} heldText={heldFact} onType={onFactType} onLeave={onFactLeave}
+                box={{ worldId, exclude: n.id, moment, canThread: true, onPicked: onMention }} />
               <MentionChips text={f.body} onGo={onGoMention} label={mentionLabel} />
             </div>
                 ))}
