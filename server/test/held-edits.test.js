@@ -1,0 +1,85 @@
+// The workspace's edits on their way to the server (client/src/utils/heldEdits.js): nothing typed is
+// lost because the connection was gone for a moment, whatever the DM goes on to meanwhile.
+//
+//   node --test server/test/held-edits.test.js
+const test = require('node:test');
+const assert = require('node:assert');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+const util = (name) => import(pathToFileURL(path.join(__dirname, '../../client/src/utils', name)).href);
+const refused = (e) => e?.response?.status >= 400 && e.response.status < 500;
+const until = async (ok, what) => { for (let i = 0; i < 400; i++) { if (ok()) return; await new Promise((r) => setTimeout(r, 5)); } assert.fail(`never: ${what}`); };
+
+// a server that keeps what it is sent, and can be out of reach
+function server() {
+  const s = { down: false, stored: {}, calls: [] };
+  s.send = async (id, patch, retried) => {
+    s.calls.push([id, patch, !!retried]);
+    await new Promise((r) => setTimeout(r, 2));
+    if (s.down) throw new Error('Network Error');
+    s.stored[id] = { ...s.stored[id], ...patch };
+  };
+  return s;
+}
+
+test('a save that did not get through is kept while the DM goes on to another thing', async () => {
+  const { heldEdits } = await util('heldEdits.js');
+  const s = server();
+  const notes = heldEdits({ send: s.send, refused, pause: 5, again: 20 });
+  s.down = true;
+  notes.edit(1, { dm_note: 'The innkeeper lies' });
+  await until(() => notes.stuck(), 'the first save fails');
+  notes.edit(2, { dm_note: 'Another map' });
+  await until(() => s.calls.some(([id]) => id === 2), 'the second one goes out');
+  assert.deepStrictEqual(notes.of(1), { dm_note: 'The innkeeper lies' }, 'still there for its box to show');
+  assert.ok(notes.busy() && notes.stuck());
+  s.down = false;
+  await until(() => !notes.busy(), 'both land once the connection is back');
+  assert.deepStrictEqual(s.stored, { 1: { dm_note: 'The innkeeper lies' }, 2: { dm_note: 'Another map' } });
+  assert.strictEqual(notes.of(1), null);
+});
+
+test('a pair of bounds is tried again as a pair, with the newest value of each', async () => {
+  const { heldEdits } = await util('heldEdits.js');
+  const s = server();
+  const lives = heldEdits({ send: s.send, refused, together: true, pause: 5, again: 1000 });
+  s.down = true;
+  lives.edit(7, { start_time: 30 });
+  lives.edit(7, { end_time: 40 });
+  await until(() => lives.stuck(), 'they fail');
+  s.down = false;
+  lives.edit(7, { end_time: 45 });
+  await until(() => !lives.busy(), 'they land');
+  assert.deepStrictEqual(s.calls.at(-1), [7, { start_time: 30, end_time: 45 }, false]);
+  // a reversed pair waits for its other half
+  lives.edit(7, { start_time: 60 }, true);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.strictEqual(s.calls.length, 2);
+  lives.edit(7, { end_time: 70 });
+  await until(() => !lives.busy(), 'the pair lands');
+  assert.deepStrictEqual(s.stored[7], { start_time: 60, end_time: 70 });
+});
+
+test('an older save never lands on a newer one, and a refused one is dropped', async () => {
+  const { heldEdits } = await util('heldEdits.js');
+  const answers = [], stored = [], back = [];
+  const send = (id, patch) => new Promise((yes, no) => { answers.push({ yes: () => { stored.push(patch.body); yes(); }, no }); });
+  const nodes = heldEdits({ send, refused, onRefused: (id, patch) => back.push([id, patch]), pause: 1, again: 5 });
+  nodes.edit(1, { body: 'one' });
+  await until(() => answers.length === 1, 'the first goes out');
+  nodes.edit(1, { body: 'one two' });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.strictEqual(answers.length, 1, 'the second waits for the first one to be answered');
+  answers[0].no(new Error('timeout'));
+  await until(() => answers.length === 2, 'the newer text goes, not the older again');
+  answers[1].yes();
+  await until(() => !nodes.busy(), 'it lands');
+  assert.deepStrictEqual(stored, ['one two']);
+
+  nodes.edit(1, { body: 5 });
+  await until(() => answers.length === 3, 'a third');
+  answers[2].no({ response: { status: 400 } });
+  await until(() => !nodes.busy(), 'refused: not tried again');
+  assert.deepStrictEqual(back, [[1, { body: 5 }]]);
+});

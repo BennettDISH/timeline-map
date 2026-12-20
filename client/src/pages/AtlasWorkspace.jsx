@@ -31,6 +31,7 @@ import ForgePanel from '../components/atlas/ForgePanel'
 import { voiceLine, markersLine, roomLine } from '../utils/allowance'
 import { clampPct, wholeOr, periodBlur, REVERSED, keyAct, stackOffsets, coveringFact, trunc, isPhone, BREAKPOINTS } from '../components/atlas/helpers'
 import { readPref, writePref, useFlag, useColumnResize, useDismiss } from '../hooks/prefs'
+import { useHeldEdits } from '../hooks/useHeldEdits'
 import '../styles/atlas.scss'
 
 function AtlasWorkspace() {
@@ -150,13 +151,10 @@ function AtlasWorkspace() {
   const [ctx, setCtx] = useState(null) // right-click menu: { sx, sy, px, py }
 
   const saveTimer = useRef(null)
-  const lifeTimer = useRef(null)          // lifespan edits keep their own clock (they used to cancel node saves)
-  const pendingLife = useRef(null)        // { placementId, start, end }
   const failedPatches = useRef(new Map()) // node patches the server refused — retried, never dropped
   const retryTimer = useRef(0)
   const loadSeq = useRef(0)               // the newest map request wins; a slower older reply is dropped
-  const noteTimer = useRef(null)          // map notes: debounced and tracked like node fields
-  const pendingNote = useRef(null)        // { mapId, note }
+  const heldRef = useRef([])              // the lifespans and map notes the server has not taken yet (utils/heldEdits.js)
   const busy = useRef(new Set())          // one click does one thing: create buttons ignore re-entry
   const pendingPatch = useRef({ nodeId: null, patch: {} })
   const inflight = useRef(0)
@@ -181,7 +179,7 @@ function AtlasWorkspace() {
     inflight.current += 1
     setSave('saving')
     return promise
-      .then((r) => { if ((inflight.current -= 1) === 0) setSave(failedPatches.current.size ? 'err' : 'saved'); return r })
+      .then((r) => { if ((inflight.current -= 1) === 0) setSave(failedPatches.current.size || heldRef.current.some((h) => h.stuck()) ? 'err' : 'saved'); return r })
       .catch((e) => {
         inflight.current -= 1
         setSave('err')
@@ -189,6 +187,27 @@ function AtlasWorkspace() {
         throw e
       })
   }, [])
+  // a lifespan and a map's notes: each pin's and each map's own is kept until the server has it,
+  // whatever the DM goes on to
+  const lives = useHeldEdits({
+    refused, together: true,
+    send: (placementId, patch) => track(atlasService.patchPlacement(placementId, patch), "Couldn't save the lifespan — will retry"),
+    onSent: () => setTrailTick((t) => t + 1),
+    onRefused: () => loadMap(false), // a reversed or non-whole bound: the stored lifespan comes back
+  })
+  const notes = useHeldEdits({
+    refused, pause: 600,
+    send: (id, patch) => track(atlasService.patchMap(id, patch), "Couldn't save the map notes — will retry"),
+    onSent: (id, patch) => setMapData((d) => (d && d.map?.id === id) ? { ...d, map: { ...d.map, dmNote: patch.dm_note } } : d),
+  })
+  heldRef.current = [lives, notes]
+  // a map as the server sent it, with what it has not taken yet still on it
+  const overHeld = (d) => ({
+    ...d, placements: d.placements.map((p) => {
+      const l = lives.of(p.id)
+      return l ? { ...p, ...('start_time' in l ? { start: l.start_time } : {}), ...('end_time' in l ? { end: l.end_time } : {}) } : p
+    }),
+  })
 
   useEffect(() => {
     if (!flash) return
@@ -263,7 +282,7 @@ function AtlasWorkspace() {
             const marks = d.placements.filter((p) => p.node.visibility === 'player' && !had.has(p.node.id))
             if (marks.length) setTimeout(() => setFlash({ kind: 'info', text: `A player marked the map: ${marks.map((p) => `“${p.node.title}”`).join(', ')}` }), 0)
           }
-          return d
+          return overHeld(d)
         })
         setLoadState('ok')
         setTrailTick((t) => t + 1)
@@ -462,7 +481,7 @@ function AtlasWorkspace() {
   useEffect(() => {
     const el = noteRef.current
     if (!el || !map) return
-    if (pendingNote.current || document.activeElement === el) return
+    if (notes.of(map.id) || document.activeElement === el) return
     if (el.value !== (map.dmNote || '')) setNoteVer((v) => v + 1)
   }, [map?.id, map?.dmNote]) // eslint-disable-line
   // The table moves while the DM's tab sits still: players drop markers, the Forge lands
@@ -474,7 +493,7 @@ function AtlasWorkspace() {
     if (!mapId) return
     const id = setInterval(() => {
       if (document.visibilityState !== 'visible' || !quietRef.current || dragRef.current) return
-      if (pendingPatch.current.nodeId != null || pendingLife.current || pendingNote.current || inflight.current > 0) return
+      if (pendingPatch.current.nodeId != null || heldRef.current.some((h) => h.busy()) || inflight.current > 0) return
       refreshMap(); refreshWorldMeta()
     }, 45000)
     return () => clearInterval(id)
@@ -711,37 +730,8 @@ function AtlasWorkspace() {
     clearTimeout(saveTimer.current)
     saveTimer.current = setTimeout(flushSave, 500)
   }
-  // lifespans and map notes have their own clocks and their own pending payloads
-  const flushLife = useCallback(() => {
-    const pl = pendingLife.current
-    if (!pl) return Promise.resolve()
-    pendingLife.current = null
-    return track(atlasService.patchPlacement(pl.placementId, pl.patch), "Couldn't save the lifespan — will retry")
-      .then(() => setTrailTick((t) => t + 1))
-      .catch((e) => {
-        if (refused(e)) { loadMap(false); return } // a reversed or non-whole bound: the stored lifespan comes back
-        // the failed bounds wait under anything typed since, and are retried
-        const cur = pendingLife.current
-        pendingLife.current = cur && cur.placementId === pl.placementId ? { placementId: pl.placementId, patch: { ...pl.patch, ...cur.patch } } : (cur || pl)
-        clearTimeout(lifeTimer.current); lifeTimer.current = setTimeout(flushLife, 5000)
-      })
-  }, [track, loadMap])
-  const flushNote = useCallback(() => {
-    const pn = pendingNote.current
-    if (!pn) return Promise.resolve()
-    pendingNote.current = null
-    return track(atlasService.patchMap(pn.mapId, { dm_note: pn.note }), "Couldn't save the map notes — will retry")
-      .then(() => setMapData((d) => (d && d.map?.id === pn.mapId) ? { ...d, map: { ...d.map, dmNote: pn.note } } : d))
-      .catch((e) => { if (refused(e)) return; pendingNote.current = pendingNote.current || pn; clearTimeout(noteTimer.current); noteTimer.current = setTimeout(flushNote, 5000) })
-  }, [track])
-  const saveMapNote = (mapIdNow, note) => {
-    if (mapIdNow == null) return
-    pendingNote.current = { mapId: mapIdNow, note }
-    clearTimeout(noteTimer.current)
-    noteTimer.current = setTimeout(flushNote, 600)
-  }
-  const flushAll = useCallback(() => { flushSave(); flushLife(); flushNote() }, [flushSave, flushLife, flushNote])
-  useEffect(() => () => { clearTimeout(saveTimer.current); clearTimeout(lifeTimer.current); clearTimeout(noteTimer.current); flushAll() }, [flushAll]) // flush on unmount
+  const flushAll = useCallback(() => { flushSave(); for (const h of heldRef.current) h.flush() }, [flushSave])
+  useEffect(() => () => { clearTimeout(saveTimer.current); flushAll() }, [flushAll]) // flush on unmount
   // leaving the page (reload, Back, tab close) flushes what is pending with keepalive fetches
   useEffect(() => {
     const flushBeacon = () => {
@@ -749,14 +739,12 @@ function AtlasWorkspace() {
       const p = pendingPatch.current
       if (p.nodeId != null) { send(`/api/atlas/nodes/${p.nodeId}`, p.patch); pendingPatch.current = { nodeId: null, patch: {} } }
       for (const [nodeId, patch] of failedPatches.current) send(`/api/atlas/nodes/${nodeId}`, patch)
-      const pl = pendingLife.current
-      if (pl) { send(`/api/atlas/placements/${pl.placementId}`, pl.patch); pendingLife.current = null }
-      const pn = pendingNote.current
-      if (pn) { send(`/api/atlas/maps/${pn.mapId}`, { dm_note: pn.note }); pendingNote.current = null }
+      for (const [placementId, patch] of lives.held()) send(`/api/atlas/placements/${placementId}`, patch)
+      for (const [id, patch] of notes.held()) send(`/api/atlas/maps/${id}`, patch)
     }
     window.addEventListener('pagehide', flushBeacon)
     return () => window.removeEventListener('pagehide', flushBeacon)
-  }, [])
+  }, [lives, notes])
   // a session that dies mid-edit: stash what is pending, and re-apply it on the next visit
   useEffect(() => {
     const stash = () => {
@@ -764,13 +752,13 @@ function AtlasWorkspace() {
       const p = pendingPatch.current
       if (p.nodeId != null) items.push({ nodeId: p.nodeId, patch: p.patch })
       for (const [nodeId, patch] of failedPatches.current) items.push({ nodeId, patch })
-      const pl = pendingLife.current; if (pl) items.push({ placementId: pl.placementId, patch: { start_time: pl.start, end_time: pl.end } })
-      const pn = pendingNote.current; if (pn) items.push({ mapId: pn.mapId, patch: { dm_note: pn.note } })
+      for (const [placementId, patch] of lives.held()) items.push({ placementId, patch })
+      for (const [id, patch] of notes.held()) items.push({ mapId: id, patch })
       if (items.length) { try { localStorage.setItem('atlas_unsaved', JSON.stringify({ worldId, items, at: Date.now() })) } catch (e) { /* ignore */ } }
     }
     window.addEventListener('atlas:auth-expired', stash)
     return () => window.removeEventListener('atlas:auth-expired', stash)
-  }, [worldId])
+  }, [worldId, lives, notes])
   useEffect(() => {
     let raw = null
     try { raw = localStorage.getItem('atlas_unsaved') } catch (e) { return }
@@ -1122,14 +1110,9 @@ function AtlasWorkspace() {
     const cur = mapData?.placements.find((pp) => pp.id === placementId)
     const st = which === 'start' ? v : cur?.start ?? null, en = which === 'end' ? v : cur?.end ?? null
     setMapData((d) => d && ({ ...d, placements: d.placements.map((pp) => (pp.id === placementId ? { ...pp, [which]: v } : pp)) }))
-    if (pendingLife.current && pendingLife.current.placementId !== placementId) flushLife()
-    const prev = pendingLife.current && pendingLife.current.placementId === placementId ? pendingLife.current.patch : {}
-    pendingLife.current = { placementId, patch: { ...prev, [key]: v } }
-    clearTimeout(lifeTimer.current)
     // a reversed pair is held, not sent: the DM is typing the start before the end (the
     // inspector says so); the merged patch goes once the bounds are in order
-    if (st != null && en != null && st > en) return
-    lifeTimer.current = setTimeout(flushLife, 500)
+    lives.edit(placementId, { [key]: v }, st != null && en != null && st > en)
   }
 
   // ---- drag to reposition (math is against the world PLANE rect, which includes zoom).
@@ -2071,10 +2054,10 @@ function AtlasWorkspace() {
               )}
               <div className="isect">🔒 Map notes — players never see this</div>
               {map ? (
-                <textarea key={`${map.id}:${noteVer}`} ref={noteRef} className="mapnotes" rows={7} defaultValue={map.dmNote || ''}
+                <textarea key={`${map.id}:${noteVer}`} ref={noteRef} className="mapnotes" rows={7} defaultValue={notes.of(map.id)?.dm_note ?? (map.dmNote || '')}
                   placeholder="Notes for this map — beats, schedules, who's where, the plan."
-                  onChange={(e) => saveMapNote(map.id, e.target.value)}
-                  onBlur={flushNote} />
+                  onChange={(e) => notes.edit(map.id, { dm_note: e.target.value })}
+                  onBlur={notes.flush} />
               ) : <div className="muted esmall">Opening…</div>}
               {map && (
                 <SoundLibrary key={map.id} bed={map.ambienceBed || null} own={!!map.ambienceUrl} canRemove={voiceOn && !!voiceMeta.ambience}
