@@ -162,7 +162,7 @@ Live tables (the 16 `schema.sql` creates; production held the first 15 as of 202
   reloads. Removing a base backdrop, a node's image or an outline (or redrawing one) is a
   LOCAL undo that lives only as long as its toast. Breaking the
   share link (Regenerate / Turn off) takes two clicks and the toast says what happened.
-- **One Party per world** is enforced by the API (409 on a second `party` node) and the
+- **One Party per world** is enforced by the API (409 on a second `party` node, an undo's too) and the
   inspector (the ⚑ dot hides once a Party exists; leaving `party` asks first). At campaign
   length: timebar ticks group per SESSION when the pitch drops under 8px, era bands print
   `S12` past five bands (each band on the players' bar prints the longest name its rendered

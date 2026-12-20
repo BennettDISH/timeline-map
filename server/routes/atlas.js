@@ -1215,6 +1215,11 @@ router.post('/undo/:id', wrap(async (req, res) => {
 
     if (t.kind === 'node') {
       const n = p.node;
+      // one Party per world, on this way in too: a new one made since stays the Party
+      if (n.category === 'party' && (await client.query(`SELECT 1 FROM nodes WHERE world_id=$1 AND category='party' LIMIT 1`, [t.world_id])).rows.length) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ message: 'This world already has a Party — there is one per world' });
+      }
       const imageId = (await exists('images', n.image_id)) ? n.image_id : null;
       await insertRow(client, 'nodes', NODE_COLS, n, { interior_map_id: null, image_id: imageId, pin: n.pin || 'chip', pin_size: n.pin_size || 64 });
       if (p.spotlit) await client.query('UPDATE worlds SET spotlight_node_id=$1 WHERE id=$2 AND spotlight_node_id IS NULL', [n.id, t.world_id]);

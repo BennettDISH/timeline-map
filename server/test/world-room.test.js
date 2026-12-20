@@ -231,6 +231,22 @@ test("a player's @-mentions land as plain names, and never bring an entry up in 
   assert.doesNotMatch(lastUp(w.b), /^2020/, "the DM's mention brings Thornwick up");
 });
 
+test("an undo can't bring a second Party back beside a new one", async () => {
+  const w = await fresh();
+  const party = () => call(1, 'POST', `/api/atlas/maps/${w.map}/nodes`, { title: 'The Party', category: 'party' });
+  const parties = () => count(`SELECT count(*)::int AS n FROM nodes WHERE world_id=$1 AND category='party'`, [w.id]);
+  const first = (await party()).body.nodeId;
+  const del = await call(1, 'DELETE', `/api/atlas/nodes/${first}`);
+  const second = (await party()).body.nodeId;
+  const undo = await call(1, 'POST', `/api/atlas/undo/${del.body.undoId}`);
+  assert.deepStrictEqual([undo.status, undo.body.message], [409, 'This world already has a Party — there is one per world']);
+  assert.strictEqual(await parties(), 1);
+  // the first is still there to take back, once the new one is gone
+  await call(1, 'DELETE', `/api/atlas/nodes/${second}`);
+  assert.strictEqual((await call(1, 'POST', `/api/atlas/undo/${del.body.undoId}`)).status, 200);
+  assert.deepStrictEqual((await rows(`SELECT id FROM nodes WHERE world_id=$1 AND category='party'`, [w.id])).map((r) => r.id), [first]);
+});
+
 test('an undo cannot grow a world past its most; the tombstone waits for room', async () => {
   const w = await fresh();
   await fillTo(w, 'nodes', room.KINDS.nodes.max);
