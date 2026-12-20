@@ -263,6 +263,31 @@ test('an undo cannot grow a world past its most; the tombstone waits for room', 
   assert.strictEqual(await count('SELECT count(*)::int AS n FROM nodes WHERE id=$1', [w.a]), 1);
 });
 
+test('an undo files the maps back under the one that was removed, as the Maps tree had them', async () => {
+  const w = await fresh();
+  const mk = async (title, owner) => (await rows('INSERT INTO maps (title, world_id, owner_node_id) VALUES ($1,$2,$3) RETURNING id', [title, w.id, owner]))[0].id;
+  const under = async (...ids) => (await rows('SELECT tree_parent_id AS u FROM maps WHERE id = ANY($1) ORDER BY id', [ids])).map((r) => r.u);
+  const town = await mk('Town', w.b), night = await mk('Town by night', w.b), well = await mk('The Well', w.c), road = await mk('Old Road', w.d);
+  await pool.query('UPDATE nodes SET interior_map_id=$1 WHERE id=$2', [town, w.b]);
+  // the interior is filed under its owner's second map, and other entries' maps under each of them
+  await pool.query('UPDATE maps SET tree_parent_id = CASE id WHEN $1::int THEN $2::int WHEN $3::int THEN $1::int ELSE $2::int END WHERE id IN ($1,$3,$4)', [town, night, well, road]);
+  const filed = [night, null, town, night];
+  assert.deepStrictEqual(await under(town, night, well, road), filed);
+  const del = await call(1, 'DELETE', `/api/atlas/nodes/${w.b}`);
+  assert.deepStrictEqual(await under(well, road), [null, null]);
+  assert.strictEqual((await call(1, 'POST', `/api/atlas/undo/${del.body.undoId}`)).status, 200);
+  assert.deepStrictEqual(await under(town, night, well, road), filed);
+  // the same for one map removed on its own; a map filed elsewhere since stays there, and never a loop
+  const one = await call(1, 'DELETE', `/api/atlas/maps/${night}`);
+  await pool.query('UPDATE maps SET tree_parent_id=$1 WHERE id=$2', [well, road]);
+  assert.strictEqual((await call(1, 'POST', `/api/atlas/undo/${one.body.undoId}`)).status, 200);
+  assert.deepStrictEqual(await under(town, night, well, road), [night, null, town, well]);
+  const again = await call(1, 'DELETE', `/api/atlas/maps/${town}`);
+  await pool.query('UPDATE maps SET tree_parent_id=$1 WHERE id=$2', [well, night]);
+  assert.strictEqual((await call(1, 'POST', `/api/atlas/undo/${again.body.undoId}`)).status, 200);
+  assert.deepStrictEqual(await under(town, night, well), [night, well, null], 'town under night under well: well is not filed under town again');
+});
+
 test('a world keeps its newest 500 tombstones, and only its own go', async () => {
   const w = await fresh(), other = await fresh();
   const era = (await call(1, 'POST', `/api/atlas/worlds/${w.id}/eras`, { name: 'Age' })).body.id;

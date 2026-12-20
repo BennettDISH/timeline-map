@@ -166,6 +166,10 @@ const mapSnapshot = async (mapId) => ({
 const doorsInto = async (mapIds, exceptNodeId = null) => (mapIds.length ? (await pool.query(
   'SELECT id AS node_id, interior_map_id AS map_id FROM nodes WHERE interior_map_id = ANY($1::int[]) AND id IS DISTINCT FROM $2 ORDER BY id',
   [mapIds, exceptNodeId])).rows.map((r) => ({ nodeId: r.node_id, mapId: r.map_id })) : []);
+// the maps filed under these in the Maps tree: a delete files them nowhere (the FK sets NULL), so
+// the snapshot keeps them and an undo files them back
+const filedUnder = async (mapIds) => (mapIds.length ? (await pool.query(
+  'SELECT id, tree_parent_id FROM maps WHERE tree_parent_id = ANY($1::int[]) ORDER BY id', [mapIds])).rows.map((r) => ({ mapId: r.id, under: r.tree_parent_id })) : []);
 // delete one map with an undoable tombstone (kind 'interior'): `leads` says whether its owner
 // led into it, so an undo knows whether to point the owner back
 async function removeMap(wid, userId, mapId) {
@@ -173,7 +177,7 @@ async function removeMap(wid, userId, mapId) {
   const owner = snap.map.owner_node_id
     ? (await pool.query('SELECT interior_map_id FROM nodes WHERE id=$1', [snap.map.owner_node_id])).rows[0] : null;
   const payload = { ownerNodeId: snap.map.owner_node_id, leads: owner?.interior_map_id === mapId, ...snap,
-    doorsIn: await doorsInto([mapId], snap.map.owner_node_id) };
+    doorsIn: await doorsInto([mapId], snap.map.owner_node_id), filedIn: await filedUnder([mapId]) };
   await pool.query('DELETE FROM maps WHERE id=$1', [mapId]);
   return tombstone(wid, userId, 'interior', payload);
 }
@@ -1122,6 +1126,7 @@ router.delete('/nodes/:id', wrap(async (req, res) => {
     sideMaps: [],
     leadsTo: node.interior_map_id != null && !ownsInterior ? node.interior_map_id : null,
     doorsIn: await doorsInto(owned, node.id),
+    filedIn: await filedUnder(owned),
     // the lantern goes out with its node (ON DELETE SET NULL) — undo relights it
     spotlit: (await pool.query('SELECT 1 FROM worlds WHERE id=$1 AND spotlight_node_id=$2', [wid, node.id])).rows.length > 0,
   };
@@ -1212,6 +1217,18 @@ router.post('/undo/:id', wrap(async (req, res) => {
         await client.query('UPDATE nodes SET interior_map_id=$1 WHERE id=$2 AND interior_map_id IS NULL', [d.mapId, d.nodeId]);
       }
     };
+    // the maps filed under a removed map are filed there again (once every map is back), unless
+    // they are filed elsewhere now, or the DM has since filed its new parent beneath them
+    const fileBack = async (list) => {
+      for (const f of list || []) {
+        if (!(await exists('maps', f.under))) continue;
+        const loop = (await client.query(`
+          WITH RECURSIVE up(id, g) AS (SELECT $1::int, 0 UNION ALL
+            SELECT m.tree_parent_id, up.g + 1 FROM maps m JOIN up ON m.id = up.id WHERE m.tree_parent_id IS NOT NULL AND up.g < 200)
+          SELECT 1 FROM up WHERE id = $2 LIMIT 1`, [f.under, f.mapId])).rows.length;
+        if (!loop) await client.query('UPDATE maps SET tree_parent_id=$1 WHERE id=$2 AND tree_parent_id IS NULL', [f.under, f.mapId]);
+      }
+    };
 
     if (t.kind === 'node') {
       const n = p.node;
@@ -1236,6 +1253,7 @@ router.post('/undo/:id', wrap(async (req, res) => {
       }
       if (p.leadsTo) await pointBack([{ nodeId: n.id, mapId: p.leadsTo }]);
       await pointBack(p.doorsIn);
+      await fileBack(p.filedIn);
       // a node CAN be placed on its own interior map — that row appears in both
       // snapshot lists; insertPlacement's ON CONFLICT makes the second pass a no-op
       for (const pl of p.placements || []) await insertPlacement(pl);
@@ -1263,6 +1281,7 @@ router.post('/undo/:id', wrap(async (req, res) => {
       for (const pl of p.placements || []) await insertPlacement(pl);
       for (const b of p.backdrops || []) await insertBackdrop(b);
       await pointBack(p.doorsIn);
+      await fileBack(p.filedIn);
     } else if (t.kind === 'fact') {
       const f = p.fact;
       if (!(await exists('nodes', f.node_id))) { await client.query('ROLLBACK'); return res.status(409).json({ message: 'The node is gone' }); }

@@ -666,7 +666,8 @@ and the two areas no pass tested are in `docs/ROADMAP.md`.
   map panel → `DELETE /maps/:id` (tombstone kind 'interior' with `leads:false`). Every removal
   snapshots the other entries that led in (`doorsIn`, counted in the impact) and undo points them
   back; a node delete snapshots EVERY map it owns (`sideMaps`) and the map it only led to
-  (`leadsTo`). The Forge digest sends a door's target as `leadsTo`, not `interiorMap`.
+  (`leadsTo`). The maps filed under a removed one in the tree come back under it too (`filedIn`),
+  unless filed elsewhere since. The Forge digest sends a door's target as `leadsTo`, not `interiorMap`.
   The tree remounts per world (folds are per world). Its thumbnail follows the backdrop.
 - The tree has its own filing, apart from the nodes that link maps (`maps.is_main`,
   `maps.tree_parent_id`): a ⚓ main map stands at the top beside the world map; a map filed
