@@ -70,7 +70,7 @@ function validateBatch(batch, world) {
     n.dm_note = s(n.dm_note, 2000) || null;
     n.category = CATS.includes(n.category) ? n.category : 'note';
     n.pin = n.pin === 'image' ? 'image' : 'chip';
-    n.pin_size = Math.max(24, Math.min(256, num(n.pin_size) ?? 64));
+    n.pin_size = Math.round(Math.max(24, Math.min(256, num(n.pin_size) ?? 64))); // whole pixels: the column holds no decimal, and one would lose the batch
     if (n.image != null && !imgKeys.has(n.image)) { errs.push(`node "${n.key}" references unknown image "${n.image}"`); n.image = null; }
     if (n.pin === 'image' && n.image == null) n.pin = 'chip';
     n.placements = Array.isArray(n.placements) ? objectsOnly(n.placements, `node "${n.key}" placements`).slice(0, CAPS.placementsPerNode) : [];
