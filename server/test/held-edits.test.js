@@ -8,7 +8,6 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 const util = (name) => import(pathToFileURL(path.join(__dirname, '../../client/src/utils', name)).href);
-const refused = (e) => e?.response?.status >= 400 && e.response.status < 500;
 const until = async (ok, what) => { for (let i = 0; i < 400; i++) { if (ok()) return; await new Promise((r) => setTimeout(r, 5)); } assert.fail(`never: ${what}`); };
 
 // a server that keeps what it is sent, and can be out of reach
@@ -26,7 +25,7 @@ function server() {
 test('a save that did not get through is kept while the DM goes on to another thing', async () => {
   const { heldEdits } = await util('heldEdits.js');
   const s = server();
-  const notes = heldEdits({ send: s.send, refused, pause: 5, again: 20 });
+  const notes = heldEdits({ send: s.send, pause: 5, again: 20 });
   s.down = true;
   notes.edit(1, { dm_note: 'The innkeeper lies' });
   await until(() => notes.stuck(), 'the first save fails');
@@ -43,7 +42,7 @@ test('a save that did not get through is kept while the DM goes on to another th
 test('a pair of bounds is tried again as a pair, with the newest value of each', async () => {
   const { heldEdits } = await util('heldEdits.js');
   const s = server();
-  const lives = heldEdits({ send: s.send, refused, together: true, pause: 5, again: 1000 });
+  const lives = heldEdits({ send: s.send, together: true, pause: 5, again: 1000 });
   s.down = true;
   lives.edit(7, { start_time: 30 });
   lives.edit(7, { end_time: 40 });
@@ -65,7 +64,7 @@ test('an older save never lands on a newer one, and a refused one is dropped', a
   const { heldEdits } = await util('heldEdits.js');
   const answers = [], stored = [], back = [];
   const send = (id, patch) => new Promise((yes, no) => { answers.push({ yes: () => { stored.push(patch.body); yes(); }, no }); });
-  const nodes = heldEdits({ send, refused, onRefused: (id, patch) => back.push([id, patch]), pause: 1, again: 5 });
+  const nodes = heldEdits({ send, onRefused: (id, patch) => back.push([id, patch]), pause: 1, again: 5 });
   nodes.edit(1, { body: 'one' });
   await until(() => answers.length === 1, 'the first goes out');
   nodes.edit(1, { body: 'one two' });
@@ -82,4 +81,31 @@ test('an older save never lands on a newer one, and a refused one is dropped', a
   answers[2].no({ response: { status: 400 } });
   await until(() => !nodes.busy(), 'refused: not tried again');
   assert.deepStrictEqual(back, [[1, { body: 5 }]]);
+});
+
+test('the save that finds the sign-in lapsed is kept for after signing in, with all the rest', async () => {
+  const { heldEdits, refused } = await util('heldEdits.js');
+  const { unsavedItems, unsavedUrl } = await util('unsaved.js');
+  let stashed = null, over = true;
+  const held = {};
+  // the page hears that the session is over before the save itself is answered (services/http.js)
+  const send = async () => { if (!over) return; stashed = unsavedItems(held); throw Object.assign(new Error('401'), { response: { status: 401 } }); };
+  held.nodes = heldEdits({ send, pause: 1, again: 50 });
+  held.lives = heldEdits({ send, together: true, pause: 10000 });
+  held.notes = heldEdits({ send, pause: 10000 });
+  held.lives.edit(7, { start_time: 30 });
+  held.lives.edit(7, { end_time: 40 });
+  held.notes.edit(3, { dm_note: 'The plan' });
+  held.nodes.edit(1, { body: 'What was just typed' });
+  await until(() => stashed, 'the save goes out');
+  const all = [{ nodeId: 1, patch: { body: 'What was just typed' } }, { placementId: 7, patch: { start_time: 30, end_time: 40 } }, { mapId: 3, patch: { dm_note: 'The plan' } }];
+  assert.deepStrictEqual(stashed, all);
+  await until(() => held.nodes.stuck(), 'it is answered');
+  assert.deepStrictEqual(unsavedItems(held), all, 'and still there when another call finds the same');
+  assert.deepStrictEqual(all.map(unsavedUrl), ['/api/atlas/nodes/1', '/api/atlas/placements/7', '/api/atlas/maps/3']);
+  assert.deepStrictEqual([400, 404, 409, 401, 408, 429, 500].map((status) => refused({ response: { status } })), [true, true, true, false, false, false, false]);
+  assert.strictEqual(refused(new Error('Network Error')), false);
+  over = false;
+  held.lives.flush(); held.notes.flush();
+  await until(() => !unsavedItems(held).length, 'signed in again, they all land');
 });

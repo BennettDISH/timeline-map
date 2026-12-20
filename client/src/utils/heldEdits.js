@@ -1,11 +1,15 @@
-// Edits on their way to the server, one patch per thing (a pin's lifespan, a map's notes). What is
+// a refused save (400/409: the server said what was wrong) is not retried; a blip is. A session that
+// ended (401), a slow answer (408) and too many calls at once (429) say nothing about the edit
+export const refused = (e) => { const s = e?.response?.status; return s >= 400 && s < 500 && ![401, 408, 429].includes(s) }
+
+// Edits on their way to the server, one patch per thing (an entry, a pin's lifespan, a map's notes). What is
 // typed goes out after a pause, one request at a time for each thing, so an older one never lands
 // on a newer, and it is kept until the server has it: a save that didn't get through is tried again
 // under anything typed since, whatever else is edited meanwhile. Only a save the server refuses for
 // what it is gets dropped, and onRefused brings the stored value back.
-//   send(id, patch, retried) → a promise; refused(e) → was it refused, or did it not get through?
+//   send(id, patch, retried) → a promise
 //   together: fields that only make sense as a pair (a start and an end) are tried again together
-export function heldEdits({ send, refused, onSent = () => {}, onRefused = () => {}, together = false, pause = 500, again = 5000 }) {
+export function heldEdits({ send, onSent = () => {}, onRefused = () => {}, together = false, pause = 500, again = 5000 }) {
   const typed = new Map(), failed = new Map(), sending = new Map() // id → patch
   const turns = new Map() // id → the request under way
   let pauseTimer = null, againTimer = null

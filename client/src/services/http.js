@@ -67,7 +67,6 @@ export const errText = (e, fallback = 'Something went wrong — try again') => {
   if (e?.isAxiosError && !e.response) return fallback.includes(' — ') ? fallback : `${fallback} — check your connection`
   return fallback
 }
-// a refused save (400/409: the server said what was wrong) is not retried; a blip is
-export const refused = (e) => { const s = e?.response?.status; return s >= 400 && s < 500 }
+export { refused } from '../utils/heldEdits'
 
 export default http
