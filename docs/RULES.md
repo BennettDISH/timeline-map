@@ -394,6 +394,8 @@ everything since is polish, the 2026-09-26 cleanup (`docs/cleanup/`) and the wis
   (and the world's own most of entries and pins, Database), and it
   can never forge a `shared`/`dm` tier. `nodes.author` is a self-typed signature — surfaced
   as "a player's marker, signed …", never as verified attribution.
+- The same marker sent again within the hour (same map, spot, name, text, kind and player) is the
+  one already there: its first answer was lost, so the POST answers with it and adds nothing.
 - **A player's @-mention lands as the name it shows** (2026-11-16): the marker's title and text go
   through `plainMentions` before they are stored, so a marker never carries a jump link into the
   DM's world and never brings an entry up in Loose ends. A marker saved before then that still

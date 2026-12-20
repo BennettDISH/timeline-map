@@ -505,6 +505,15 @@ router.post('/:token/maps/:mapId/nodes', markLimiter, wrap(async (req, res) => {
   const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 50); // 0 is a valid edge coord
   const x = Math.max(0, Math.min(100, num(req.body.x)));
   const y = Math.max(0, Math.min(100, num(req.body.y)));
+  // the same marker again, in the same spot within the hour: its first answer was lost on the way
+  // (the sheet kept the words and the player pressed again), so it is that marker, not another
+  const sent = (await pool.query(
+    `SELECT n.id FROM nodes n JOIN placements p ON p.node_id = n.id
+     WHERE n.world_id=$1 AND n.visibility='player' AND n.title=$2 AND n.body IS NOT DISTINCT FROM $3 AND n.category=$4
+       AND n.author IS NOT DISTINCT FROM $5 AND p.map_id=$6 AND p.x=$7 AND p.y=$8
+       AND n.created_at > CURRENT_TIMESTAMP - INTERVAL '1 hour' LIMIT 1`,
+    [w.id, title, body, category, author, mapId, x, y])).rows[0];
+  if (sent) return res.status(201).json({ nodeId: sent.id });
   if ((await playerMarkerCount(w.id)) >= PLAYER_MARKER_CAP) return res.status(400).json({ message: MARKERS_FULL });
   if ((await room.check(pool, w.id, { nodes: 1, placements: 1 })).refused) return res.status(400).json({ message: WORLD_FULL });
   // one statement: the node and its placement land together or not at all

@@ -194,6 +194,19 @@ test("a player's marker stops at a full world, with no counts in the sentence", 
   assert.strictEqual(await count('SELECT count(*)::int AS n FROM nodes WHERE world_id=$1', [w.id]), before);
 });
 
+test('a marker sent again after its answer was lost is the same marker', async () => {
+  const w = await fresh();
+  const send = async (o = {}) => (await call(null, 'POST', `/api/share/${w.token}/maps/${w.map}/nodes`, { title: 'Camp', body: 'We slept here', author: 'Pip', category: 'place', x: 33.333333, y: 44.4, ...o })).body.nodeId;
+  const first = await send();
+  assert.strictEqual(await send(), first);
+  const others = [await send({ x: 40 }), await send({ title: 'Camp two' }), await send({ body: '' }), await send({ author: 'Sam' })];
+  assert.strictEqual(new Set([first, ...others]).size, 5, 'another spot, name, text or player is another marker');
+  assert.strictEqual(await send({ body: '' }), others[2]);
+  // an old one like it is not this one
+  await pool.query(`UPDATE nodes SET created_at = CURRENT_TIMESTAMP - INTERVAL '2 hours' WHERE id=$1`, [first]);
+  assert.notStrictEqual(await send(), first);
+});
+
 test("a player's @-mentions land as plain names, and never bring an entry up in Loose ends", async () => {
   const w = await fresh();
   const r = await call(null, 'POST', `/api/share/${w.token}/maps/${w.map}/nodes`, {
