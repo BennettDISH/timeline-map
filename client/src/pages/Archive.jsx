@@ -117,7 +117,11 @@ function Archive() {
   }, [world?.id, folderSel, q, images.length]) // eslint-disable-line
   useEffect(() => { if (world) { setBox(-1); setSelected(new Set()); loadImages(true) } }, [world?.id, folderSel, q]) // eslint-disable-line
 
-  const refresh = () => { loadImages(true); if (world) loadFolders(world.id) }
+  // whatever was started (an upload of many pictures, a move) ends on the view open by then, not
+  // on the folder and world it was started from
+  const view = useRef(null)
+  view.current = { loadImages, world }
+  const refresh = () => { const v = view.current; v.loadImages(true); if (v.world) loadFolders(v.world.id) }
 
   useEffect(() => {
     if (!flash) return

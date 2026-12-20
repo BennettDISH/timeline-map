@@ -67,6 +67,12 @@ test('a JPEG becomes a WebP too, at 0.85', async () => {
   assert.strictEqual(quality, 0.85);
 });
 
+test('the Archive refreshes the folder open when an upload ends, not the one it began in', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', 'client', 'src', 'pages', 'Archive.jsx'), 'utf8');
+  assert.match(src, /view\.current = \{ loadImages, world \}/);
+  assert.match(src, /const refresh = \(\) => \{ const v = view\.current; v\.loadImages\(true\); if \(v\.world\) loadFolders\(v\.world\.id\) \}/);
+});
+
 test('a GIF (it may be animated) and a WebP go up as they are', async () => {
   reset();
   for (const [name, type] of [['spin.gif', 'image/gif'], ['already.webp', 'image/webp']]) {
