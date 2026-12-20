@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { useLayoutEffect, useRef, useState } from 'react'
 import Modal from '../Modal'
 import { sessionOf } from '../../utils/moment'
 import { asHtml, cleanHtml, isBlank, plainToHtml } from '../../utils/richNote'
@@ -9,7 +9,9 @@ import { COL, FIELD } from '../../utils/sessionNote'
 // follows the timeline: it shows the era under the lens, and the picker looks at any other until
 // the lens moves into another era. A note is rich text (bold, italic, headings, lists), stored as
 // cleaned HTML (utils/richNote.js), and saves as it goes (a pause in typing, or leaving the box)
-// like the rest of the workspace. DM-only: share.js never sends these columns.
+// like the rest of the workspace: the workspace keeps what is typed until the server has it
+// (utils/heldEdits.js), whichever session is looked at meanwhile. DM-only: share.js never sends
+// these columns.
 const HINT = {
   prep: 'Before it is played: where everyone is, what could happen, what to remember',
   recap: 'After it is played: what happened, and where things stand',
@@ -60,7 +62,7 @@ function RichNote({ html, v, placeholder, label, onInput, onBlur }) {
   )
 }
 
-export default function SessionNotes({ eras, lens, canon, onSave }) {
+export default function SessionNotes({ eras, lens, canon, heldNote, onType, onLeave }) {
   const list = [...(eras || [])].sort((a, b) => a.start - b.start || a.id - b.id)
   const atLens = sessionOf(lens, list)?.era || null
   // a pick from the list holds until the lens moves into another era (store what a render saw)
@@ -73,33 +75,14 @@ export default function SessionNotes({ eras, lens, canon, onSave }) {
   const tab = chosen.id === era?.id && chosen.tab ? chosen.tab : (era && canon != null && era.start > canon ? 'prep' : 'recap')
   const [wide, setWide] = useState(false)
 
-  // the draft is the note being edited (HTML); `base` is the stored text it started from, so a
-  // note that changed elsewhere (another tab, a reload of the world) replaces a draft nobody has
-  // touched — never one being typed or on its way to the server. `v` counts fresh loads.
+  // the draft is the note being edited (HTML); `base` is the text it is stored as, so a note that
+  // changed elsewhere (another tab, a reload of the world) replaces it. What is typed is at once the
+  // workspace's (heldNote), so a draft being typed, on its way or not through yet is never replaced.
+  // `v` counts fresh loads.
   const key = era ? `${era.id}:${tab}` : ''
-  const stored = era ? era[FIELD[tab]] || '' : ''
-  const [draft, setDraft] = useState({ key, text: asHtml(stored), base: stored, dirty: false, sending: false, v: 0 })
-  if (draft.key !== key || (!draft.dirty && !draft.sending && stored !== draft.base)) {
-    setDraft({ key, text: asHtml(stored), base: stored, dirty: false, sending: false, v: draft.v + 1 })
-  }
-  const draftRef = useRef(draft)
-  draftRef.current = draft
-  const saveRef = useRef(onSave)
-  saveRef.current = onSave
-  const timer = useRef(null)
-
-  const save = () => {
-    clearTimeout(timer.current)
-    const d = draftRef.current
-    if (!d.dirty || !d.key) return
-    const [id, t] = d.key.split(':')
-    const clean = isBlank(d.text) ? '' : cleanHtml(d.text)
-    setDraft((x) => (x.key === d.key ? { ...x, dirty: false, sending: true } : x))
-    Promise.resolve(saveRef.current(Number(id), { [COL[t]]: clean }))
-      .then((ok) => setDraft((x) => (x.key !== d.key ? x
-        : ok === false ? { ...x, dirty: true, sending: false } : { ...x, base: clean, sending: false })))
-  }
-  useEffect(() => () => save(), []) // eslint-disable-line react-hooks/exhaustive-deps -- leaving the workspace keeps what was typed
+  const stored = era ? heldNote(era.id)?.[COL[tab]] ?? (era[FIELD[tab]] || '') : ''
+  const [draft, setDraft] = useState({ key, text: asHtml(stored), base: stored, v: 0 })
+  if (draft.key !== key || stored !== draft.base) setDraft({ key, text: asHtml(stored), base: stored, v: draft.v + 1 })
 
   if (!era) {
     return (
@@ -110,20 +93,20 @@ export default function SessionNotes({ eras, lens, canon, onSave }) {
     )
   }
   const typed = (html) => {
-    setDraft((x) => ({ ...x, text: html, dirty: true }))
-    clearTimeout(timer.current)
-    timer.current = setTimeout(save, 1200)
+    const clean = isBlank(html) ? '' : cleanHtml(html)
+    onType(era.id, { [COL[tab]]: clean })
+    setDraft((x) => ({ ...x, text: html, base: clean }))
   }
   const tabs = (
     <div className="sntabs" role="tablist" aria-label="Before or after the session">
       {['prep', 'recap'].map((t) => (
         <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''}
-          onClick={() => { save(); setChosen({ id: era.id, tab: t }) }}>{t === 'prep' ? 'Prep' : 'Recap'}</button>
+          onClick={() => { onLeave(); setChosen({ id: era.id, tab: t }) }}>{t === 'prep' ? 'Prep' : 'Recap'}</button>
       ))}
     </div>
   )
   const editor = (
-    <RichNote html={draft.text} v={draft.v} placeholder={HINT[tab]} onInput={typed} onBlur={save}
+    <RichNote html={draft.text} v={draft.v} placeholder={HINT[tab]} onInput={typed} onBlur={onLeave}
       label={`${era.name}: ${tab === 'prep' ? 'prep' : 'recap'}`} />
   )
   return (
@@ -133,14 +116,14 @@ export default function SessionNotes({ eras, lens, canon, onSave }) {
         <button type="button" className="snwide" title="Open the notes wide" aria-label="Open the notes wide" onClick={() => setWide(true)}>⤢</button>
       </div>
       <select className="snpick" value={era.id} aria-label="Which session's notes"
-        onChange={(e) => { save(); setPick(Number(e.target.value)) }}>
+        onChange={(e) => { onLeave(); setPick(Number(e.target.value)) }}>
         {list.map((e) => <option key={e.id} value={e.id}>{e.name}{e.id === atLens?.id ? ' · at the lens' : ''}</option>)}
       </select>
       {!atLens && <p className="muted esmall">The lens is outside every session: ＋ Next session in ⚙ starts the next one</p>}
       {tabs}
       {!wide && editor}
       {wide && (
-        <Modal title={`${era.name}: ${tab === 'prep' ? 'prep' : 'recap'}`} className="snmodal" onClose={() => { save(); setWide(false) }}>
+        <Modal title={`${era.name}: ${tab === 'prep' ? 'prep' : 'recap'}`} className="snmodal" onClose={() => { onLeave(); setWide(false) }}>
           {tabs}
           {editor}
         </Modal>

@@ -4,9 +4,10 @@ const KINDS = [
   { kind: 'nodes', key: 'nodeId', path: 'nodes' },
   { kind: 'lives', key: 'placementId', path: 'placements' },
   { kind: 'notes', key: 'mapId', path: 'maps' },
+  { kind: 'eras', key: 'eraId', path: 'eras' },
 ]
 
-// held: { nodes, lives, notes }, each one set of heldEdits
+// held: { nodes, lives, notes, eras }, each one set of heldEdits
 export const unsavedItems = (held) => KINDS.flatMap(({ kind, key }) => (held[kind]?.held() || []).map(([id, patch]) => ({ [key]: id, patch })))
 export const unsavedUrl = (item) => { const k = KINDS.find(({ key }) => item[key] != null); return `/api/atlas/${k.path}/${item[k.key]}` }
 

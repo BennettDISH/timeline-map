@@ -133,3 +133,24 @@ test('a session note just saved is in the world at once, so its box is never fil
   assert.deepStrictEqual(withNotes(eras, 5, { name: 'Session two', prep_note: '' }), eras);
   assert.deepStrictEqual(withNotes(undefined, 5, {}), []);
 });
+
+test('session notes that could not save are kept with the rest, for a switch of session, a reload or a sign-in', async () => {
+  const { heldEdits } = await util('heldEdits.js');
+  const { unsavedItems, unsavedUrl, putBack } = await util('unsaved.js');
+  const s = server();
+  const eras = heldEdits({ send: s.send, pause: 1, again: 20 });
+  s.down = true;
+  eras.edit(4, { recap_note: '<p>They won</p>' });
+  await until(() => eras.stuck(), 'the save fails');
+  eras.edit(5, { prep_note: '<p>Next time</p>' }); // on to another session
+  assert.deepStrictEqual(eras.of(4), { recap_note: '<p>They won</p>' }, 'the first one shows it still');
+  const items = unsavedItems({ eras });
+  assert.deepStrictEqual(items, [{ eraId: 4, patch: { recap_note: '<p>They won</p>' } }, { eraId: 5, patch: { prep_note: '<p>Next time</p>' } }]);
+  assert.strictEqual(unsavedUrl(items[0]), '/api/atlas/eras/4');
+  s.down = false;
+  await until(() => !eras.busy(), 'they land by themselves');
+  s.stored = {};
+  assert.strictEqual(putBack(items, { eras }), 2);
+  await until(() => !eras.busy(), 'and when put back');
+  assert.deepStrictEqual(s.stored, { 4: { recap_note: '<p>They won</p>' }, 5: { prep_note: '<p>Next time</p>' } });
+});

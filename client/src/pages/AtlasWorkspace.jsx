@@ -154,7 +154,7 @@ function AtlasWorkspace() {
 
   const loadSeq = useRef(0)               // the newest map request wins; a slower older reply is dropped
   const worldSeq = useRef(0)              // the same for the world's own facts (its clock, eras and session notes)
-  const heldRef = useRef({})              // what the server has not taken yet: entries, lifespans, map notes (utils/heldEdits.js)
+  const heldRef = useRef({})              // what the server has not taken yet: entries, lifespans, map and session notes (utils/heldEdits.js)
   const allHeld = () => Object.values(heldRef.current)
   const busy = useRef(new Set())          // one click does one thing: create buttons ignore re-entry
   const inflight = useRef(0)
@@ -187,7 +187,7 @@ function AtlasWorkspace() {
         throw e
       })
   }, [])
-  // an entry's fields, a pin's lifespan and a map's notes: each one is kept until the server has
+  // an entry's fields, a pin's lifespan, a map's notes and a session's: each one is kept until the server has
   // it, whatever the DM goes on to
   const nodes = useHeldEdits({
     send: (nodeId, patch, retried) => track(atlasService.patchNode(nodeId, patch), retried ? "Still couldn't save — will keep trying" : "Couldn't save — will retry"),
@@ -206,7 +206,13 @@ function AtlasWorkspace() {
     onSent: (id, patch) => { setMapData((d) => (d && d.map?.id === id) ? { ...d, map: { ...d.map, dmNote: patch.dm_note } } : d); restored(true) },
     onRefused: () => restored(false),
   })
-  heldRef.current = { nodes, lives, notes }
+  const eraNotes = useHeldEdits({ // an era's Prep and Recap
+    pause: 1200,
+    send: (id, patch) => track(atlasService.patchEra(id, patch), "Couldn't save the session notes — will retry"),
+    onSent: (id, patch) => { setWorld((w) => w && ({ ...w, eras: withNotes(w.eras, id, patch) })); refreshWorldMeta(); restored(true) },
+    onRefused: () => { refreshWorldMeta(); restored(false) },
+  })
+  heldRef.current = { nodes, lives, notes, eras: eraNotes }
   // the edits put back after signing in again: once the server has answered for them all, the DM hears it
   const restoring = useRef(null)
   const restored = (landed) => {
@@ -961,10 +967,7 @@ function AtlasWorkspace() {
   }
   const eraAdd = () => once('era', () => track(atlasService.addEra(worldId, { name: 'New era', start_time: tl.min, end_time: canon }), "Couldn't add the era"))
     .then(refreshWorldMeta).catch(() => {})
-  const eraPatch = (id, data) => track(atlasService.patchEra(id, data), "Couldn't save the era").then(() => {
-    setWorld((w) => w && ({ ...w, eras: withNotes(w.eras, id, data) }))
-    refreshWorldMeta(); return true
-  }).catch(() => false)
+  const eraPatch = (id, data) => track(atlasService.patchEra(id, data), "Couldn't save the era").then(() => { refreshWorldMeta(); return true }).catch(() => false)
   const eraDelete = (id) => track(atlasService.deleteEra(id), "Couldn't delete the era")
     .then((r) => { refreshWorldMeta(); undoable('Era deleted — players lose that stretch of the past', { undoId: r?.undoId }) }).catch(() => {})
   // Sessions are eras of ten footsteps; the next one starts where the last ended and the
@@ -1504,7 +1507,7 @@ function AtlasWorkspace() {
             <MapTree key={worldId} tree={tree} rootId={world?.rootMapId} mapId={mapId} worldId={worldId}
               onGo={(id) => (String(id) === String(mapId) ? refreshMap() : navigate(`/w/${worldId}/m/${id}`))}
               onFile={fileMap} onOrder={orderMaps} />
-            {tl?.enabled && <SessionNotes key={`notes${worldId}`} eras={world?.eras} lens={lens} canon={canon} onSave={eraPatch} />}
+            {tl?.enabled && <SessionNotes key={`notes${worldId}`} eras={world?.eras} lens={lens} canon={canon} heldNote={eraNotes.of} onType={eraNotes.edit} onLeave={eraNotes.flush} />}
             {world?.looseEnds && <LooseEnds key={`loose${worldId}`} worldId={worldId} onJump={(id) => { setPhoneRail(false); jump(id) }} />}
           </div>
         )}
