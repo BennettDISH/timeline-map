@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Modal from '../Modal'
 import { sessionOf } from '../../utils/moment'
 import { asHtml, cleanHtml, isBlank, plainToHtml } from '../../utils/richNote'
+import { COL, FIELD } from '../../utils/sessionNote'
 
 // The DM's session notes, under the map tree. Every era (a session, usually) keeps two: Prep,
 // written before it is played, and Recap, what happened and where things stand after. The box
@@ -9,8 +10,6 @@ import { asHtml, cleanHtml, isBlank, plainToHtml } from '../../utils/richNote'
 // the lens moves into another era. A note is rich text (bold, italic, headings, lists), stored as
 // cleaned HTML (utils/richNote.js), and saves as it goes (a pause in typing, or leaving the box)
 // like the rest of the workspace. DM-only: share.js never sends these columns.
-const COL = { prep: 'prep_note', recap: 'recap_note' }
-const FIELD = { prep: 'prepNote', recap: 'recapNote' }
 const HINT = {
   prep: 'Before it is played: where everyone is, what could happen, what to remember',
   recap: 'After it is played: what happened, and where things stand',

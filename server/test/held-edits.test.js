@@ -125,3 +125,11 @@ test('edits put back after signing in again survive a connection that is gone at
   await until(() => !unsavedItems(held).length, 'they land');
   assert.deepStrictEqual(s.stored, { 'nodes 1': { body: 'Half a page' }, 'nodes 2': { title: 'Inn' }, 'lives 7': { start_time: 30 }, 'notes 3': { dm_note: 'The plan' } });
 });
+
+test('a session note just saved is in the world at once, so its box is never filled with the older text', async () => {
+  const { withNotes } = await util('sessionNote.js');
+  const eras = [{ id: 4, name: 'Session 1', prepNote: 'Old plan', recapNote: '' }, { id: 5, name: 'Session 2', prepNote: '', recapNote: '' }];
+  assert.deepStrictEqual(withNotes(eras, 4, { recap_note: '<p>They won</p>' }), [{ id: 4, name: 'Session 1', prepNote: 'Old plan', recapNote: '<p>They won</p>' }, eras[1]]);
+  assert.deepStrictEqual(withNotes(eras, 5, { name: 'Session two', prep_note: '' }), eras);
+  assert.deepStrictEqual(withNotes(undefined, 5, {}), []);
+});

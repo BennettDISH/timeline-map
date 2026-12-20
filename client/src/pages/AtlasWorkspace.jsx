@@ -23,6 +23,7 @@ import SessionNotes from '../components/atlas/SessionNotes'
 import LooseEnds from '../components/atlas/LooseEnds'
 import MentionText from '../components/MentionText'
 import { plainMentions } from '../utils/mentions'
+import { withNotes } from '../utils/sessionNote'
 import DeleteImpact, { doorsLine } from '../components/atlas/DeleteImpact'
 import TimelineConfig from '../components/atlas/TimelineConfig'
 import Inspector from '../components/atlas/Inspector'
@@ -152,6 +153,7 @@ function AtlasWorkspace() {
   const [ctx, setCtx] = useState(null) // right-click menu: { sx, sy, px, py }
 
   const loadSeq = useRef(0)               // the newest map request wins; a slower older reply is dropped
+  const worldSeq = useRef(0)              // the same for the world's own facts (its clock, eras and session notes)
   const heldRef = useRef({})              // what the server has not taken yet: entries, lifespans, map notes (utils/heldEdits.js)
   const allHeld = () => Object.values(heldRef.current)
   const busy = useRef(new Set())          // one click does one thing: create buttons ignore re-entry
@@ -953,10 +955,16 @@ function AtlasWorkspace() {
         setFlash({ kind: 'ok', text: `Canon moment set to ${momentLabel(lens, world?.eras, tl.unit)} — that's what players now see.` })
       }).catch(() => {})
   }
-  const refreshWorldMeta = () => atlasService.getWorld(worldId).then(setWorld).catch(() => {})
+  const refreshWorldMeta = () => { // an answer asked for before the newest one is stale
+    const seq = ++worldSeq.current
+    return atlasService.getWorld(worldId).then((w) => { if (seq === worldSeq.current) setWorld(w) }).catch(() => {})
+  }
   const eraAdd = () => once('era', () => track(atlasService.addEra(worldId, { name: 'New era', start_time: tl.min, end_time: canon }), "Couldn't add the era"))
     .then(refreshWorldMeta).catch(() => {})
-  const eraPatch = (id, data) => track(atlasService.patchEra(id, data), "Couldn't save the era").then(() => { refreshWorldMeta(); return true }).catch(() => false)
+  const eraPatch = (id, data) => track(atlasService.patchEra(id, data), "Couldn't save the era").then(() => {
+    setWorld((w) => w && ({ ...w, eras: withNotes(w.eras, id, data) }))
+    refreshWorldMeta(); return true
+  }).catch(() => false)
   const eraDelete = (id) => track(atlasService.deleteEra(id), "Couldn't delete the era")
     .then((r) => { refreshWorldMeta(); undoable('Era deleted — players lose that stretch of the past', { undoId: r?.undoId }) }).catch(() => {})
   // Sessions are eras of ten footsteps; the next one starts where the last ended and the
