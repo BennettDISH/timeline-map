@@ -140,6 +140,24 @@ test('an add under 80% says nothing; the world payload says how full it is from 
   assert.deepStrictEqual((await call(1, 'GET', `/api/atlas/worlds/${w.id}`)).body.world.room, { what: 'eras', count: 450, max: 500 });
 });
 
+test('a new world opened twice at once gets one world map, the same for both', async () => {
+  const id = nextWorld; nextWorld += 10;
+  await pool.query(`INSERT INTO worlds (id, name, created_by) VALUES (${id}, 'Brand new', 1)`);
+  // both requests are past "has it a world map?" before either makes one
+  const query = pool.query;
+  let waiting = 0, go;
+  const both = new Promise((r) => { go = r; });
+  pool.query = async (sql, ...rest) => {
+    if (/^\s*INSERT INTO maps/.test(String(sql))) { if ((waiting += 1) === 2) go(); await both; }
+    return query(sql, ...rest);
+  };
+  let opened;
+  try { opened = await Promise.all([1, 2].map(() => call(1, 'GET', `/api/atlas/worlds/${id}`))); } finally { pool.query = query; }
+  const maps = await rows('SELECT id, title FROM maps WHERE world_id=$1', [id]);
+  assert.deepStrictEqual(maps.map((m) => m.title), ['Brand new — World Map']);
+  assert.deepStrictEqual(opened.map((r) => [r.status, r.body.world.rootMapId]), [[200, maps[0].id], [200, maps[0].id]]);
+});
+
 test("a stranger adding to someone's full world learns nothing of it: a 404 before any count", async () => {
   const w = await fresh();
   await fillTo(w, 'nodes', room.KINDS.nodes.max);

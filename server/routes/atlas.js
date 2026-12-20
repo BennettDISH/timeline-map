@@ -193,8 +193,14 @@ router.get('/worlds/:worldId', wrap(async (req, res) => {
     const m = (await pool.query(
       `INSERT INTO maps (title, world_id, view, created_by) VALUES ($1,$2,'map',$3) RETURNING id`,
       [rootTitle(w.name), worldId, req.user.id])).rows[0];
-    await pool.query('UPDATE worlds SET root_map_id=$1 WHERE id=$2', [m.id, worldId]);
-    w.root_map_id = m.id;
+    // exactly one, even when two tabs open a new world at once: the claim is atomic, and the
+    // one that came second lets its spare go and takes the first
+    const claimed = await pool.query('UPDATE worlds SET root_map_id=$1 WHERE id=$2 AND root_map_id IS NULL RETURNING id', [m.id, worldId]);
+    if (claimed.rows.length) w.root_map_id = m.id;
+    else {
+      await pool.query('DELETE FROM maps WHERE id=$1', [m.id]);
+      w.root_map_id = (await pool.query('SELECT root_map_id FROM worlds WHERE id=$1', [worldId])).rows[0]?.root_map_id ?? null;
+    }
   }
   const eras = (await pool.query(
     'SELECT id, name, start_time, end_time, player_visible, prep_note, recap_note FROM eras WHERE world_id=$1 ORDER BY start_time, id',
