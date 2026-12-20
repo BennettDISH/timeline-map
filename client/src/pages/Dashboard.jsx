@@ -293,7 +293,7 @@ function CreateModal({ busy, onClose, onSubmit, templates = [], defaultSample = 
         </div>
         <div className="fld">
           <label htmlFor={`${id}-desc`}>Description (optional)</label>
-          <textarea id={`${id}-desc`} className="stext" value={desc} onChange={(e) => setDesc(e.target.value)}
+          <textarea id={`${id}-desc`} className="stext" value={desc} onChange={(e) => setDesc(e.target.value)} maxLength={2000}
             placeholder="What this world is about" />
         </div>
         {templates.length > 0 && (
@@ -327,7 +327,7 @@ function EditModal({ busy, world, onClose, onSubmit }) {
         </div>
         <div className="fld">
           <label htmlFor={`${id}-desc`}>Description</label>
-          <textarea id={`${id}-desc`} className="stext" value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="(optional)" />
+          <textarea id={`${id}-desc`} className="stext" value={desc} onChange={(e) => setDesc(e.target.value)} maxLength={2000} placeholder="(optional)" />
         </div>
         <div className="mrow">
           <button type="button" className="sbtn ghost" onClick={onClose}>Cancel</button>

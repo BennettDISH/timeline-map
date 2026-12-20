@@ -36,22 +36,28 @@ const worldName = (v) => text(v, 255, { required: true });
 
 // Clean a request body against a spec { field: [cleaner, message] }. Fields absent from
 // the body are skipped (a PATCH sends only what changed); the first unusable field ends
-// it with its message. Returns { vals } or { bad }.
+// it with its message. Returns { vals } or { bad }; `cut` ({ field, max }) names a text that was
+// longer than its field holds, so the answer can say that only its beginning was kept.
 function cleanBody(body, spec) {
   const vals = {};
+  let cut = null;
   const b = body && typeof body === 'object' ? body : {};
   for (const [k, [clean, msg]] of Object.entries(spec)) {
     if (!(k in b)) continue;
     const v = clean(b[k]);
     if (v === undefined) return { bad: msg };
     vals[k] = v;
+    cut ||= cutOf(k, b[k], v);
   }
-  return { vals };
+  return { vals, ...(cut && { cut }) };
 }
+const cutOf = (field, sent, kept) => (typeof sent === 'string' && typeof kept === 'string' && kept.trim().length < sent.trim().length
+  ? { field, max: kept.length } : null);
+const cutNote = (c) => (c.cut ? { cut: c.cut } : {}); // for the answer to a save
 // express param guard: a non-canonical id is a 404 before any query runs
 const idParam = (req, res, next, value) => (isId(value) ? next() : res.status(404).json({ message: 'Not found' }));
 
-module.exports = { isId, whole, text, oneOf, bool, ordered, pct, worldName, cleanBody, idParam, INT_MAX };
+module.exports = { isId, whole, text, oneOf, bool, ordered, pct, worldName, cleanBody, cutOf, cutNote, idParam, INT_MAX };
 
 // an outline keeps at most this many corners (the client's utils/geometry.js simplifies a trace down to it)
 const MAX_CORNERS = 200;

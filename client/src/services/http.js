@@ -30,7 +30,12 @@ const CREDENTIAL_URL = /\/auth\/(login|logout|guest|sso)/
 // An add that leaves its world nearly full says so (`room`: { what, count, max }, the server's
 // lib/room.js): the workspace hears it as 'atlas:room' and shows the heads-up, whichever call it was.
 export const ROOM_EVENT = 'atlas:room'
+// A save of a text longer than its field holds says so (`cut`: { field, max }): only its beginning
+// was kept, and the workspace tells the DM, whichever box it was.
+export const CUT_EVENT = 'atlas:cut'
 const heardRoom = (response) => {
+  const cut = response?.data?.cut
+  if (cut && Number.isFinite(cut.max)) { try { window.dispatchEvent(new CustomEvent(CUT_EVENT, { detail: cut })) } catch (e) { /* ignore */ } }
   const r = response?.data?.room
   if (r && typeof r === 'object' && Number.isFinite(r.count) && Number.isFinite(r.max)) {
     try { window.dispatchEvent(new CustomEvent(ROOM_EVENT, { detail: r })) } catch (e) { /* ignore */ }

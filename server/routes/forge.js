@@ -6,7 +6,7 @@
 const express = require('express');
 const { rateLimit } = require('fleet-kit/server');
 const pool = require('../config/database');
-const { idParam, whole } = require('../lib/validate');
+const { idParam, whole, cutOf, cutNote } = require('../lib/validate');
 const { wrap: wrapWith, ownsWorld } = require('../lib/route');
 const { authenticateToken } = require('../middleware/auth');
 const { resolveImageUrl } = require('../utils/imageUrl');
@@ -121,9 +121,12 @@ router.patch('/worlds/:worldId/mind', wrap(async (req, res) => {
   await ensureMind(worldId);
   const sets = [], vals = [];
   const b = req.body || {};
+  let cut = null; // a text longer than its field holds: the answer says only its beginning was kept
+  const upTo = (k, max) => { const kept = b[k].slice(0, max); cut ||= cutOf(k, b[k], kept); return kept; };
   if ('art_style' in b) {
     if (typeof b.art_style !== 'string') return res.status(400).json({ message: 'art_style must be text' });
-    sets.push(`art_style=$${vals.push(b.art_style.trim().slice(0, 4000))}`);
+    b.art_style = b.art_style.trim();
+    sets.push(`art_style=$${vals.push(upTo('art_style', 4000))}`);
   }
   if ('lore' in b) {
     if (typeof b.lore !== 'string') return res.status(400).json({ message: 'lore must be text' });
@@ -131,7 +134,7 @@ router.patch('/worlds/:worldId/mind', wrap(async (req, res) => {
   }
   if ('bible' in b) {
     if (typeof b.bible !== 'string') return res.status(400).json({ message: 'bible must be text' });
-    sets.push(`bible=$${vals.push(b.bible.slice(0, 100000))}`);
+    sets.push(`bible=$${vals.push(upTo('bible', 100000))}`);
   }
   if ('gen_size' in b) {
     if (!['small', 'medium', 'large'].includes(b.gen_size)) return res.status(400).json({ message: 'gen_size must be small, medium, or large' });
@@ -150,7 +153,7 @@ router.patch('/worlds/:worldId/mind', wrap(async (req, res) => {
     vals.push(worldId);
     await pool.query(`UPDATE world_minds SET ${sets.join(', ')}, updated_at=CURRENT_TIMESTAMP WHERE world_id=$${vals.length}`, vals);
   }
-  res.json({ ok: true });
+  res.json({ ok: true, ...cutNote({ cut }) });
 }));
 
 // POST /worlds/:worldId/chat — one turn with the mind. May create (staged, DM-only).

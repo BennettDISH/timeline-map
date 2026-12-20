@@ -85,3 +85,6 @@ export function roomLine(r) {
   if (r.count >= r.max) return { text: `This world holds ${n(r.count)} of ${n(r.max)} ${r.what}, the most it can. Delete some to make room for more.`, short: `Full: ${n(r.max)} ${r.what}`, warn: true }
   return { text: `This world holds ${n(r.count)} of ${n(r.max)} ${r.what}, near the most it can.`, short: `${n(r.count)} of ${n(r.max)} ${r.what}`, warn: true }
 }
+
+// a text longer than its box holds: what was saved, and what wasn't
+export const cutLine = ({ max }) => `Only the first ${Number(max).toLocaleString('en-US')} characters were saved, the most this box holds: the rest is not`

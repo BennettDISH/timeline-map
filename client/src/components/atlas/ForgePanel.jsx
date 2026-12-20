@@ -81,7 +81,10 @@ export default function ForgePanel({ worldId, map, sel, onFlash, onRefresh, onCl
     if (dirty.includes('genSize')) body.gen_size = mind.genSize
     setSavingMind(true)
     forgeService.patchMind(worldId, body) // only what changed: memory the mind wrote meanwhile is never overwritten
-      .then(() => { base.current = { ...base.current, ...Object.fromEntries(dirty.map((k) => [k, mind[k]])) }; onFlash({ kind: 'ok', text: 'Settings saved' }) })
+      .then((r) => {
+        base.current = { ...base.current, ...Object.fromEntries(dirty.map((k) => [k, mind[k]])) }
+        if (!r?.cut) onFlash({ kind: 'ok', text: 'Settings saved' }) // a text past its limit: the workspace has said so
+      })
       .catch((e) => onFlash({ kind: 'err', text: errText(e, "Couldn't save") }))
       .finally(() => setSavingMind(false))
   }

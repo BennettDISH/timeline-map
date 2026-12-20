@@ -30,7 +30,8 @@ import TimelineConfig from '../components/atlas/TimelineConfig'
 import Inspector from '../components/atlas/Inspector'
 import { ImagePicker, NodePicker, MapPicker } from '../components/atlas/Pickers'
 import ForgePanel from '../components/atlas/ForgePanel'
-import { voiceLine, markersLine, roomLine } from '../utils/allowance'
+import { voiceLine, markersLine, roomLine, cutLine } from '../utils/allowance'
+import { CUT_EVENT } from '../services/http'
 import { clampPct, wholeOr, periodBlur, REVERSED, keyAct, stackOffsets, coveringFact, trunc, isPhone, BREAKPOINTS } from '../components/atlas/helpers'
 import { readPref, writePref, useFlag, useColumnResize, useDismiss } from '../hooks/prefs'
 import { useHeldEdits } from '../hooks/useHeldEdits'
@@ -52,6 +53,11 @@ function AtlasWorkspace() {
     const heard = (e) => setRoom((was) => (!was || was.what === e.detail.what || share(e.detail) >= share(was) ? e.detail : was))
     window.addEventListener(ROOM_EVENT, heard)
     return () => window.removeEventListener(ROOM_EVENT, heard)
+  }, [])
+  useEffect(() => { // a text was longer than its box holds
+    const heard = (e) => setFlash({ kind: 'err', text: cutLine(e.detail) })
+    window.addEventListener(CUT_EVENT, heard)
+    return () => window.removeEventListener(CUT_EVENT, heard)
   }, [])
   const [worldList, setWorldList] = useState(null)
   const [pendingWorld, setPendingWorld] = useState(null) // a world browsed to with the arrow keys, not yet chosen

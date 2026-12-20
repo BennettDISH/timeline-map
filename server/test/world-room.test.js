@@ -127,6 +127,26 @@ test('every add counts against what a world holds: the last one says so, the nex
   }
 });
 
+test('a text past its limit keeps its beginning, and the answer says so', async () => {
+  const w = await fresh();
+  const long = 'x'.repeat(20500), fits = 'x'.repeat(20000);
+  const cut = async (method, path, body) => { const r = await call(1, method, path, body); assert.ok(r.status < 300, `${method} ${path} ${r.status}`); return r.body.cut ?? null; };
+  const era = (await call(1, 'POST', `/api/atlas/worlds/${w.id}/eras`, { name: 'Session 1' })).body.id;
+  const fact = (await call(1, 'POST', `/api/atlas/nodes/${w.a}/facts`, { body: 'then' })).body.id;
+  for (const [path, field] of [[`/api/atlas/nodes/${w.a}`, 'body'], [`/api/atlas/nodes/${w.a}`, 'dm_note'], [`/api/atlas/maps/${w.map}`, 'dm_note'], [`/api/atlas/facts/${fact}`, 'body'], [`/api/atlas/eras/${era}`, 'recap_note']]) {
+    assert.deepStrictEqual(await cut('PATCH', path, { [field]: long }), { field, max: 20000 }, path);
+    assert.strictEqual(await cut('PATCH', path, { [field]: fits }), null, `${path} at the limit`);
+    assert.strictEqual(await cut('PATCH', path, { [field]: `${fits}  \n ` }), null, 'blanks at the end are nothing');
+    assert.strictEqual(await cut('PATCH', path, { [field]: null }), null);
+  }
+  assert.deepStrictEqual(await cut('POST', `/api/atlas/maps/${w.map}/nodes`, { title: 'Inn', body: long }), { field: 'body', max: 20000 });
+  assert.strictEqual(await cut('PATCH', `/api/atlas/nodes/${w.a}`, { title: ' Inn ', category: 'place', pin_size: '64' }), null);
+  const { cutOf } = require('../lib/validate');
+  assert.deepStrictEqual(cutOf('bible', 'y'.repeat(100001), 'y'.repeat(100000)), { field: 'bible', max: 100000 });
+  const { cutLine } = await import(require('node:url').pathToFileURL(require('node:path').join(__dirname, '../../client/src/utils/allowance.js')).href);
+  assert.strictEqual(cutLine({ max: 20000 }), 'Only the first 20,000 characters were saved, the most this box holds: the rest is not');
+});
+
 test('an add under 80% says nothing; the world payload says how full it is from 80%', async () => {
   const w = await fresh();
   const quiet = await call(1, ...ADD.nodes(w, 0));

@@ -5,7 +5,7 @@ const { authenticateToken } = require('../middleware/auth');
 const { resolveImageUrl } = require('../utils/imageUrl');
 const { r2Enabled, copyObject, deleteObject, keyFromUrl, objectSize } = require('../storage');
 const { spotlightTrail, pendingForge, PLAYER_MARKER_CAP, playerMarkerCount } = require('./share');
-const { isId, whole, text, oneOf, bool, ordered, pct, worldName, cleanBody, idParam } = require('../lib/validate');
+const { isId, whole, text, oneOf, bool, ordered, pct, worldName, cleanBody, cutNote, idParam } = require('../lib/validate');
 const { wrap: wrapWith, ownsWorld, notFound, MAX_WORLDS, WORLDS_FULL, worldCount, lockedWorldCount } = require('../lib/route');
 const { MAX_CORNERS, INT_MAX } = require('../lib/validate');
 const { CATEGORIES } = require('../lib/vocab');
@@ -713,7 +713,7 @@ router.patch('/maps/:mapId', wrap(async (req, res) => {
       return bad(res, 'A focus period ends after it starts');
   }
   await updateCols('maps', req.params.mapId, c.vals, true);
-  res.json({ ok: true });
+  res.json({ ok: true, ...cutNote(c) });
 }));
 
 // Timed backdrops: the map's art for a period of history.
@@ -785,7 +785,7 @@ router.post('/maps/:mapId/nodes', wrap(async (req, res) => {
     [wid, title, category, body, req.user.id, 'dm'])).rows[0];
   const p = (await pool.query('INSERT INTO placements (node_id, map_id, x, y, shape, shape_kind) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',
     [n.id, req.params.mapId, x, y, shapeParam(sh), kind])).rows[0];
-  res.status(201).json({ nodeId: n.id, placementId: p.id, ...roomNote(fit) });
+  res.status(201).json({ nodeId: n.id, placementId: p.id, ...roomNote(fit), ...cutNote(c) });
 }));
 
 // POST /maps/:mapId/placements — place an EXISTING node on this map (the Place existing picker).
@@ -869,7 +869,7 @@ router.patch('/facts/:id', wrap(async (req, res) => {
   if (!(await pairOk('node_facts', req.params.id, c.vals))) return bad(res, 'A period ends after it starts');
   await updateCols('node_facts', req.params.id, c.vals);
   if (Object.keys(c.vals).length) await pool.query('UPDATE nodes SET updated_at=CURRENT_TIMESTAMP WHERE id=(SELECT node_id FROM node_facts WHERE id=$1)', [req.params.id]);
-  res.json({ ok: true });
+  res.json({ ok: true, ...cutNote(c) });
 }));
 router.delete('/facts/:id', wrap(async (req, res) => {
   const wid = await worldIdOfFact(req.params.id);
@@ -1025,7 +1025,7 @@ router.patch('/nodes/:id', wrap(async (req, res) => {
   if ('visibility' in c.vals && c.vals.visibility !== 'dm' && before?.visibility === 'dm') {
     await pool.query(`UPDATE placements SET visibility='shared' WHERE node_id=$1 AND visibility='dm'`, [req.params.id]);
   }
-  res.json({ ok: true });
+  res.json({ ok: true, ...cutNote(c) });
 }));
 
 // POST /nodes/:id/interior — give a node a map to lead to (its zoom-in space); idempotent. By
@@ -1407,7 +1407,7 @@ router.patch('/eras/:id', wrap(async (req, res) => {
   if (c.bad) return bad(res, c.bad);
   if (!(await pairOk('eras', req.params.id, c.vals))) return bad(res, 'An era ends after it starts');
   await updateCols('eras', req.params.id, c.vals);
-  res.json({ ok: true });
+  res.json({ ok: true, ...cutNote(c) });
 }));
 router.delete('/eras/:id', wrap(async (req, res) => {
   const wid = await worldIdOfEra(req.params.id);

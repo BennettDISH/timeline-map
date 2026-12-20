@@ -769,6 +769,10 @@ and the two areas no pass tested are in `docs/ROADMAP.md`.
   numbers, enums are checked (category, visibility, stance, pin, view), positions are
   clamped onto the plane, and a bad value is a 400 with a plain sentence — never a Postgres
   error dressed as 'Server error'. A blank node title stores as 'Untitled'.
+- A text longer than its field holds (descriptions, notes and period texts 20,000 characters,
+  the bible 100,000, the art style 4,000) keeps its beginning, and the answer says so
+  (`cut: {field, max}`, `cutNote`): the editor tells the DM the rest was not saved (`atlas:cut`
+  from `http.js`). Never a cut without a word. The Forge's own memory keeps its newest 20,000 by design.
 - Ranges are ordered: a lifespan, focus period, era, period text or backdrop whose end is
   before its start is refused, and a PATCH of one bound is judged against the STORED other
   bound. The client HOLDS a reversed pair instead of sending it (a hint under the inputs,
