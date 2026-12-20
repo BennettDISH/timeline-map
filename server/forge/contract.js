@@ -424,6 +424,8 @@ async function applyBatch({ worldId, userId, batch, artStyle }) {
       const from = typeof l.from === 'number' ? l.from : nodeIds.get(l.from);
       const to = typeof l.to === 'number' ? l.to : nodeIds.get(l.to);
       if (from === to) continue;
+      // one thread between two things, whichever end it was made from: the DM's own stays as it is
+      if ((await client.query('SELECT 1 FROM links WHERE (from_node_id=$1 AND to_node_id=$2) OR (from_node_id=$2 AND to_node_id=$1) LIMIT 1', [from, to])).rows.length) continue;
       const r = await client.query(
         `INSERT INTO links (world_id, from_node_id, to_node_id, label) VALUES ($1,$2,$3,$4) RETURNING id`,
         [worldId, from, to, l.label]);

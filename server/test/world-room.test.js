@@ -344,6 +344,26 @@ test("a Forge batch is counted as its adds are, before any painting (contract.ro
   assert.match(await roomForBatch(w.id, batch(0, [{ start: 3 }])), /^this world holds 2,000 period backdrops/);
 });
 
+test('two entries keep one thread: an undo and a Forge batch never add a second', async () => {
+  const { validateBatch, applyBatch, discardBatch } = require('../forge/contract');
+  const w = await fresh();
+  const threads = (a, b) => rows('SELECT id, label FROM links WHERE (from_node_id=$1 AND to_node_id=$2) OR (from_node_id=$2 AND to_node_id=$1) ORDER BY id', [a, b]);
+  const first = (await call(1, 'POST', '/api/atlas/links', { from_node_id: w.a, to_node_id: w.b, label: 'old' })).body.id;
+  const del = await call(1, 'DELETE', `/api/atlas/links/${first}`);
+  const again = (await call(1, 'POST', '/api/atlas/links', { from_node_id: w.b, to_node_id: w.a, label: 'new' })).body.id;
+  const undo = await call(1, 'POST', `/api/atlas/undo/${del.body.undoId}`);
+  assert.deepStrictEqual([undo.status, undo.body.message], [409, 'Those two are already threaded']);
+  assert.deepStrictEqual(await threads(w.a, w.b), [{ id: again, label: 'new' }]);
+
+  const batch = { summary: 'threads', links: [{ from: w.a, to: w.b, label: 'mine' }, { from: w.c, to: w.d, label: 'one' }, { from: w.d, to: w.c, label: 'two' }] };
+  assert.deepStrictEqual(validateBatch(batch, {}), []);
+  const { batchId } = await applyBatch({ worldId: w.id, userId: 1, batch });
+  assert.deepStrictEqual((await threads(w.a, w.b)).map((l) => l.label), ['new']);
+  assert.deepStrictEqual((await threads(w.c, w.d)).map((l) => l.label), ['one']);
+  await discardBatch({ worldId: w.id, batchId });
+  assert.deepStrictEqual([(await threads(w.a, w.b)).length, (await threads(w.c, w.d)).length], [1, 0], "Unmake takes only the batch's own");
+});
+
 test("the Atlas's own sign-up is gone: POST /api/auth/register makes nobody", async () => {
   const users = await count('SELECT count(*)::int AS n FROM users');
   const r = await call(null, 'POST', '/api/auth/register', { username: 'mallory', email: 'm@example.invalid', password: 'hunter22' });

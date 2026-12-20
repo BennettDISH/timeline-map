@@ -1230,6 +1230,10 @@ router.post('/undo/:id', wrap(async (req, res) => {
       }
     };
 
+    // one thread between two things, whichever end it was made from (POST /links says the same)
+    const threaded = async (a, b) => (await client.query(
+      'SELECT 1 FROM links WHERE (from_node_id=$1 AND to_node_id=$2) OR (from_node_id=$2 AND to_node_id=$1) LIMIT 1', [a, b])).rows.length > 0;
+
     if (t.kind === 'node') {
       const n = p.node;
       // one Party per world, on this way in too: a new one made since stays the Party
@@ -1291,6 +1295,7 @@ router.post('/undo/:id', wrap(async (req, res) => {
     } else if (t.kind === 'link') {
       const l = p.link;
       if (!(await exists('nodes', l.from_node_id)) || !(await exists('nodes', l.to_node_id))) { await client.query('ROLLBACK'); return res.status(409).json({ message: 'One end of the link is gone' }); }
+      if (await threaded(l.from_node_id, l.to_node_id)) { await client.query('ROLLBACK'); return res.status(409).json({ message: 'Those two are already threaded' }); }
       await client.query(
         'INSERT INTO links (id, world_id, from_node_id, to_node_id, label, created_at) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (id) DO NOTHING',
         [l.id, l.world_id, l.from_node_id, l.to_node_id, l.label, l.created_at]);
