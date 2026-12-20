@@ -675,7 +675,8 @@ async function discardBatch({ worldId, batchId }) {
             await client.query(`UPDATE placements SET visibility='dm' WHERE id = ANY($1)`, [u.placements]);
         }
       }
-      await client.query(`SELECT setval(pg_get_serial_sequence('eras','id'), GREATEST((SELECT COALESCE(MAX(id),1) FROM eras), 1))`);
+      // never back: a new era on a deleted one's id would stand where that one's undo puts it
+      await client.query(`SELECT setval(pg_get_serial_sequence('eras','id'), GREATEST((SELECT COALESCE(MAX(id),1) FROM eras), (SELECT last_value FROM eras_id_seq)))`);
     }
     // then what the batch made goes, as a unit (nodes cascade their own placements, links,
     // facts and interiors; a kept painting is left in the gallery)

@@ -168,6 +168,23 @@ test("a stranger adding to someone's full world learns nothing of it: a 404 befo
   assert.strictEqual(f.status, 404);
 });
 
+test("a new era never takes a deleted one's id after an Unmake, so its undo still brings it back", async () => {
+  const { validateBatch, applyBatch, allowAsks, discardBatch } = require('../forge/contract');
+  const w = await fresh();
+  const add = async (name) => (await call(1, 'POST', `/api/atlas/worlds/${w.id}/eras`, { name })).body.id;
+  const names = async () => (await rows('SELECT name FROM eras WHERE world_id=$1 ORDER BY name', [w.id])).map((e) => e.name);
+  const old = await add('The old age'), war = await add('The war');
+  const batch = { summary: 'drop it', asks: [{ op: 'drop_era', era: old }] };
+  assert.deepStrictEqual(validateBatch(batch, {}), []);
+  const { batchId } = await applyBatch({ worldId: w.id, userId: 1, batch });
+  await allowAsks({ worldId: w.id, batchId });
+  const del = await call(1, 'DELETE', `/api/atlas/eras/${war}`);
+  await discardBatch({ worldId: w.id, batchId });
+  assert.ok((await add('The peace')) > war, 'a new id, never the deleted one');
+  assert.strictEqual((await call(1, 'POST', `/api/atlas/undo/${del.body.undoId}`)).status, 200);
+  assert.deepStrictEqual(await names(), ['The old age', 'The peace', 'The war']);
+});
+
 test("a player's marker stops at a full world, with no counts in the sentence", async () => {
   const w = await fresh();
   await fillTo(w, 'nodes', room.KINDS.nodes.max);
