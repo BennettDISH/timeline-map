@@ -2,7 +2,7 @@ import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMe
 import { useParams, useNavigate, Link } from 'react-router'
 import atlasService from '../services/atlasService'
 import worldService from '../services/worldService'
-import { errText, ROOM_EVENT } from '../services/http'
+import { errText, refused, ROOM_EVENT } from '../services/http'
 import MapPlane, { toPlanePct } from '../components/MapPlane'
 import { PinBody, pinClass } from '../components/Pin'
 import { Compass } from '../components/TopBar'
@@ -24,6 +24,7 @@ import LooseEnds from '../components/atlas/LooseEnds'
 import MentionText from '../components/MentionText'
 import { plainMentions } from '../utils/mentions'
 import { withNotes } from '../utils/sessionNote'
+import { putBackUndo, without } from '../utils/undos'
 import DeleteImpact, { doorsLine } from '../components/atlas/DeleteImpact'
 import TimelineConfig from '../components/atlas/TimelineConfig'
 import Inspector from '../components/atlas/Inspector'
@@ -267,8 +268,12 @@ function AtlasWorkspace() {
   const doUndo = async (undoId) => {
     setFlash(null)
     setUndoToast((u) => (u?.undoId === undoId ? null : u))
-    setUndos((s) => s.filter((u) => u.undoId !== undoId))
-    const r = await track(atlasService.undo(undoId), "Couldn't undo").catch(() => null)
+    const before = undos
+    setUndos((s) => without(s, undoId))
+    const r = await track(atlasService.undo(undoId), "Couldn't undo").catch((e) => {
+      if (!refused(e)) setUndos((s) => putBackUndo(s, before, undoId)) // it didn't get through: Ctrl+Z tries it again
+      return null
+    })
     if (!r) return false
     refreshMap(); refreshTree(); refreshWorldMeta() // the lantern may have come back with its node
     if (focusIdRef.current) reloadNodeDetail(focusIdRef.current) // a restored fact or link shows at once

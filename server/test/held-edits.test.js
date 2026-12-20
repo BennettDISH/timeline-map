@@ -172,3 +172,14 @@ test('a period text is kept from its first letter, though it is sent only when i
   await until(() => !facts.busy(), 'it lands when put back');
   assert.strictEqual(s.stored[8].body, 'The gate is sh');
 });
+
+test('an undo that did not get through goes back where it was, for the next Ctrl+Z', async () => {
+  const { without, putBackUndo } = await util('undos.js');
+  const u = (undoId) => ({ undoId, text: `${undoId}` });
+  const before = [u(1), u(2), u(3)];
+  assert.deepStrictEqual(putBackUndo(without(before, 3), before, 3), before);
+  assert.deepStrictEqual(putBackUndo([...without(before, 2), u(4)], before, 2), [u(1), u(2), u(3), u(4)]);
+  assert.deepStrictEqual(putBackUndo([u(3), u(4)], before, 1), [u(1), u(3), u(4)]);
+  assert.deepStrictEqual(putBackUndo([u(4)], [], 9), [u(4)], 'one from Recently deleted was never on the list');
+  assert.deepStrictEqual(putBackUndo(before, before, 2), before);
+});
