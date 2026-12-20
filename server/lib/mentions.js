@@ -26,4 +26,9 @@ const plainMentions = (text) => (text == null ? text : String(text).replace(MENT
 const mentionsForPlayers = (text, known) => (text == null ? text
   : String(text).replace(MENTION, (_, name, id) => (known.has(Number(id)) ? `@[${name}](node:${Number(id)})` : name)));
 
-module.exports = { MENTION, mentionIds, plainMentions, mentionsForPlayers };
+// What a world's copy holds: every entry has a new id there, so a mention names the copy's own
+// (its moment kept); one of an entry that is not in the world is its name as plain text.
+const mentionsMoved = (text, ids) => (text == null ? text : String(text).replace(MENTION, (_, name, id, t) => (
+  ids.has(Number(id)) ? `@[${name}](node:${ids.get(Number(id))}${t == null ? '' : `@${t}`})` : name)));
+
+module.exports = { MENTION, mentionIds, plainMentions, mentionsForPlayers, mentionsMoved };

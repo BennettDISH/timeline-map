@@ -141,6 +141,27 @@ test('a copy keeps the folders and their filing, and owns its art and its audio'
   assert.strictEqual(await uploadsUsed(1), 10, "the art's 2 KB and the audio's 8 KB are spent from the day's uploads");
 });
 
+test("a copy's @-mentions name the copy's own entries, never the source's", async () => {
+  await pool.query(`INSERT INTO worlds (id, name, created_by) VALUES (40, 'Mentions', 1);
+    INSERT INTO nodes (id, world_id, title, category, body, dm_note, created_by) VALUES
+      (40, 40, 'The Inn', 'place', 'Run by @[Mara](node:41@-7), beside @[the mill](node:999).', 'Ask @[Mara](node:41)', 1),
+      (41, 40, 'Mara', 'person', 'Keeps @[The Inn](node:40).', NULL, 1), (42, 40, 'Plain', 'note', 'No names here', NULL, 1);
+    INSERT INTO node_facts (node_id, body, start_time) VALUES (40, 'Burned; @[Mara](node:41) fled', 5);`);
+  try {
+    const r = await call(1, 'POST', '/api/atlas/worlds/clone', { source_id: 40, name: 'Mentions, copied' });
+    assert.strictEqual(r.status, 201, JSON.stringify(r.body));
+    const made = await rows('SELECT id, title, body, dm_note FROM nodes WHERE world_id=$1 ORDER BY id', [r.body.worldId]);
+    const id = Object.fromEntries(made.map((n) => [n.title, n.id]));
+    assert.deepStrictEqual(made.map((n) => [n.body, n.dm_note]), [
+      [`Run by @[Mara](node:${id.Mara}@-7), beside the mill.`, `Ask @[Mara](node:${id.Mara})`],
+      [`Keeps @[The Inn](node:${id['The Inn']}).`, null], ['No names here', null]]);
+    const [f] = await rows('SELECT f.body FROM node_facts f JOIN nodes n ON n.id=f.node_id WHERE n.world_id=$1', [r.body.worldId]);
+    assert.strictEqual(f.body, `Burned; @[Mara](node:${id.Mara}) fled`);
+    const [src] = await rows('SELECT body FROM nodes WHERE id=40');
+    assert.match(src.body, /node:41@-7/, 'the source is untouched');
+  } finally { await pool.query(`DELETE FROM worlds WHERE name LIKE 'Mentions%'`); }
+});
+
 test('a copy calls storage only while no database transaction is open', async () => {
   sentInTx.length = 0;
   sent.length = 0;

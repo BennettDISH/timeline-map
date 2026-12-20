@@ -730,7 +730,8 @@ and the two areas no pass tested are in `docs/ROADMAP.md`.
   the reader (`components/MentionText.jsx`) go to the entry; one with a moment moves the lens
   there first and shows the entry where it stood then (`GET /nodes/:id/locate?t=` puts the
   placement standing at that moment first: the Party's footstep then). The text keeps the name
-  as written: a rename does not rewrite it. `utils/mentions.js` and `server/lib/mentions.js`
+  as written: a rename does not rewrite it. In a world copy a mention names the copy's own entry
+  (`mentionsMoved`). `utils/mentions.js` and `server/lib/mentions.js`
   hold the one pattern.
 - Players read mentions through `share.js`: one of an entry the threads' rule lets them know
   exists stays a mention without its moment (its link opens that entry's sheet: right there when

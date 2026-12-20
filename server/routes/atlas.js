@@ -12,6 +12,7 @@ const { CATEGORIES } = require('../lib/vocab');
 const spend = require('../lib/spend');
 const { looseEnds } = require('../lib/looseEnds');
 const { STOCK_BEDS, bedMark, stockBedOf } = require('../lib/stockBeds');
+const { mentionsMoved } = require('../lib/mentions');
 const room = require('../lib/room');
 const router = express.Router();
 
@@ -446,6 +447,11 @@ router.post('/worlds/clone', wrap(async (req, res) => {
         pin: n.pin || 'chip', pin_size: n.pin_size || 64, voice_url: audio.get(`node:${n.id}`) ?? null });
     nodeMap.set(n.id, r.id);
   }
+  // an @-mention names an entry by id: in the copy it is the copy's own (once every entry has its new id)
+  for (const n of nodes) {
+    const body = mentionsMoved(n.body, nodeMap), note = mentionsMoved(n.dm_note, nodeMap);
+    if (body !== n.body || note !== n.dm_note) await client.query('UPDATE nodes SET body=$1, dm_note=$2 WHERE id=$3', [body, note, nodeMap.get(n.id)]);
+  }
   for (const m of maps) if (m.tree_parent_id && mapMap.has(m.tree_parent_id)) {
     await client.query('UPDATE maps SET tree_parent_id=$1 WHERE id=$2', [mapMap.get(m.tree_parent_id), mapMap.get(m.id)]);
   }
@@ -477,7 +483,7 @@ router.post('/worlds/clone', wrap(async (req, res) => {
   for (const f of await rowsOfC('SELECT f.* FROM node_facts f JOIN nodes n ON n.id=f.node_id WHERE n.world_id=$1 ORDER BY f.id', [src.id])) {
     if (!nodeMap.has(f.node_id)) continue;
     await client.query('INSERT INTO node_facts (node_id, body, start_time, end_time) VALUES ($1,$2,$3,$4)',
-      [nodeMap.get(f.node_id), f.body, f.start_time, f.end_time]);
+      [nodeMap.get(f.node_id), mentionsMoved(f.body, nodeMap), f.start_time, f.end_time]);
   }
   if (src.root_map_id && mapMap.has(src.root_map_id)) {
     await client.query('UPDATE worlds SET root_map_id=$1 WHERE id=$2', [mapMap.get(src.root_map_id), w.id]);
