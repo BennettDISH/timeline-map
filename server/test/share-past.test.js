@@ -135,6 +135,13 @@ test("every way in a sheet or go there offers, at any open moment, opens on the 
 });
 
 const lantern = async () => (await get('/maps/10')).data.spotlight;
+test("the Player View gives up on a call that never answers, like the editor's own", () => {
+  for (const name of ['http', 'shareService']) {
+    const src = fs.readFileSync(path.join(__dirname, '..', '..', 'client', 'src', 'services', `${name}.js`), 'utf8');
+    assert.match(src, /axios\.create\(\{[^\n]*\btimeout: 20000\b[^\n]*\}\)/, name);
+  }
+});
+
 test("the DM's lantern never points at a place a node stands in only later", async () => {
   // the Relic: hidden in the Inn now, in the Cemetery from 12 on. The trail goes to the Inn and
   // stops one step short (the spot is secret), and says nothing of the Cemetery

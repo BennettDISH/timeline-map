@@ -2,7 +2,9 @@ import axios from 'axios'
 
 // Client for the public Player View API. No auth header on purpose — the token in the
 // URL is the whole capability, and the server filters everything before it leaves the DB.
-const api = axios.create({ baseURL: '/api/share' })
+// 20 s, as in http.js: at a table with a weak signal a call that never answers is a failure the
+// page can say (and the player can try again), not "Placing…" for ever.
+const api = axios.create({ baseURL: '/api/share', timeout: 20000 })
 
 // t: an optional moment in the revealed past (a player_visible era). The server validates
 // it — anything outside a revealed era, or past canon, silently resolves to canon.
