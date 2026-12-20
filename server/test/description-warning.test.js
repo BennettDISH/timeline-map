@@ -58,6 +58,20 @@ test('it names the period that wins, the same one the reader shows', () => {
   assert.match(warn(facts, 10, 10), /\(8–…\)/);
 });
 
+test("an entry never shows another one's threads and period texts", async () => {
+  const { NO_DETAIL, withDetail } = await import(require('node:url').pathToFileURL(require('node:path').join(__dirname, '..', '..', 'client', 'src', 'utils', 'nodeDetail.js')).href);
+  const answer = (id) => ({ node: { id }, links: [`out of ${id}`], backlinks: [`into ${id}`], facts: [{ id: id * 10 }] });
+  const one = withDetail(NO_DETAIL, 1, 1, answer(1));
+  assert.deepEqual(one, { nodeId: 1, out: ['out of 1'], in: ['into 1'], facts: [{ id: 10 }] });
+  // the DM went on to 2: what was asked about 1 comes too late
+  const two = withDetail(one, 2, 2, answer(2));
+  assert.equal(withDetail(two, 2, 1, answer(1)), two);
+  assert.equal(withDetail(two, null, 1, answer(1)), two);
+  // 3's own didn't come: 2's don't stay up under it; a failed reload of 2 keeps what is there
+  assert.equal(withDetail(two, 3, 3, null), NO_DETAIL);
+  assert.equal(withDetail(two, 2, 2, null), two);
+});
+
 test('a world with no canon yet warns about the lens alone', () => {
   assert.match(warn([fact(1, -5, 5)], 3, null), /at this moment \(-5–5\)\./);
   assert.equal(warn([fact(1, -5, 5)], 10, null), null);

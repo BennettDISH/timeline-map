@@ -28,6 +28,7 @@ import { withNotes } from '../utils/sessionNote'
 import { putBackUndo, without } from '../utils/undos'
 import DeleteImpact, { doorsLine } from '../components/atlas/DeleteImpact'
 import TimelineConfig from '../components/atlas/TimelineConfig'
+import { NO_DETAIL, withDetail } from '../utils/nodeDetail'
 import Inspector from '../components/atlas/Inspector'
 import { ImagePicker, NodePicker, MapPicker } from '../components/atlas/Pickers'
 import ForgePanel from '../components/atlas/ForgePanel'
@@ -97,7 +98,7 @@ function AtlasWorkspace() {
     return m === 'player' ? 'player' : m === 'view' ? 'view' : 'edit'
   })
   const [spaceOpen, setSpaceOpen] = useState(false) // phones: the space reader opens on request, not over the map
-  const [nodeDetail, setNodeDetail] = useState({ nodeId: null, out: [], in: [], facts: [] }) // the selected node's threads (out/in) and period texts; nodeId is whose they are, since they stay until the next node's arrive
+  const [nodeDetail, setNodeDetail] = useState(NO_DETAIL) // the selected node's threads (out/in) and period texts; nodeId is whose they are, since they stay until the next node's arrive
   const [nodePicker, setNodePicker] = useState(null) // 'link' | 'place' | 'place-here'
   const [hiddenCats, setHiddenCats] = useState(() => new Set())
   const trackRef = useRef(null)                 // the timebar's track, measured so ticks know their pitch
@@ -544,14 +545,14 @@ function AtlasWorkspace() {
   }, [mapId]) // eslint-disable-line
 
   // ---- links ---------------------------------------------------------------------
-  const detailOf = (d) => ({ nodeId: d.node.id, out: d.links, in: d.backlinks, facts: d.facts || [] })
   const reloadNodeDetail = (nodeId) =>
-    atlasService.getNode(nodeId).then((d) => setNodeDetail(detailOf(d))).catch(() => {})
+    atlasService.getNode(nodeId).catch(() => null).then((d) => setNodeDetail((shown) => withDetail(shown, focusIdRef.current, nodeId, d)))
   useEffect(() => {
     const fid = sel?.node.id ?? stray?.id
-    if (!fid) { setNodeDetail({ nodeId: null, out: [], in: [], facts: [] }); return }
+    if (!fid) { setNodeDetail(NO_DETAIL); return }
     let live = true
-    atlasService.getNode(fid).then((d) => { if (live) setNodeDetail(detailOf(d)) }).catch(() => {})
+    atlasService.getNode(fid).catch((e) => { if (live) setFlash({ kind: 'err', text: errText(e, "Couldn't load this entry's threads and periods") }); return null })
+      .then((d) => { if (live) setNodeDetail((shown) => withDetail(shown, fid, fid, d)) })
     return () => { live = false }
   }, [selId, stray?.id]) // eslint-disable-line
   const addLink = async (toId) => {
