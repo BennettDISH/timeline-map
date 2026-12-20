@@ -18,6 +18,7 @@ import { cleanRing, centroid } from '../utils/geometry'
 import { cat } from '../utils/categories'
 import { isPresent, nextFootstep, pickCovering } from '../utils/timeline'
 import { ago } from '../utils/format'
+import { unshown } from '../utils/shown'
 import MapTree from '../components/atlas/MapTree'
 import SessionNotes from '../components/atlas/SessionNotes'
 import LooseEnds from '../components/atlas/LooseEnds'
@@ -655,11 +656,19 @@ function AtlasWorkspace() {
       setFlash({ kind: 'ok', text: `The party moves here — ${so ? sessionLabel(so, tl.unit) : `${tl.unit} ${startAt}`}` })
     } catch (e) { /* track already told the DM */ }
   })
+  // A pin's change shows at once. One that didn't save goes back to what it was: the screen never
+  // says "hidden from players" (or moved, or restyled) of something the server still has as before.
+  const onPin = useCallback((placementId, fn) => setMapData((d) => d && ({ ...d, placements: d.placements.map((pp) => (pp.id === placementId ? fn(pp) : pp)) })), [])
+  const showPin = (placementId, shown, patch, failMsg) => {
+    const was = mapData?.placements.find((pp) => pp.id === placementId)
+    onPin(placementId, (pp) => ({ ...pp, ...shown }))
+    return track(atlasService.patchPlacement(placementId, patch), failMsg)
+      .catch(() => { if (was) onPin(placementId, (pp) => unshown(pp, shown, was)) })
+  }
   // a placement of a shared node can be hidden on ONE map (the Forge's extra placements are born so)
   const setPlacementVis = (placementId, hidden) => {
-    const v = hidden ? 'dm' : 'shared'
-    setMapData((d) => d && ({ ...d, placements: d.placements.map((pp) => (pp.id === placementId ? { ...pp, visibility: v } : pp)) }))
-    track(atlasService.patchPlacement(placementId, { visibility: v }), "Couldn't change who sees it here").catch(() => {})
+    const visibility = hidden ? 'dm' : 'shared'
+    showPin(placementId, { visibility }, { visibility }, "Couldn't change who sees it here")
   }
   // ---- outlines: trace a region of the art so the feature itself becomes the button ----
   // placementId null = outline first, then a new place is born from it (anchor at the centroid)
@@ -671,14 +680,10 @@ function AtlasWorkspace() {
     setDrawing({ placementId, pts: firstPt ? [firstPt] : [], kind })
   }
   const setDrawKind = (kind) => { writePref('atlas_outline_kind', kind); setDrawing((d) => d && ({ ...d, kind })) }
-  const setOutlineKind = async (placementId, kind) => { // a preset: sets the kind and clears the toggles
-    setMapData((prev) => prev && ({ ...prev, placements: prev.placements.map((pp) => (pp.id === placementId ? { ...pp, shapeKind: kind, shapeStyle: null } : pp)) }))
-    await track(atlasService.patchPlacement(placementId, { shape_kind: kind, shape_style: null }), "Couldn't change the outline's kind").catch(() => {})
-  }
-  const setOutlineStyle = async (placementId, style) => {
-    setMapData((prev) => prev && ({ ...prev, placements: prev.placements.map((pp) => (pp.id === placementId ? { ...pp, shapeStyle: style } : pp)) }))
-    await track(atlasService.patchPlacement(placementId, { shape_style: style }), "Couldn't change the outline's style").catch(() => {})
-  }
+  const setOutlineKind = (placementId, kind) => // a preset: sets the kind and clears the toggles
+    showPin(placementId, { shapeKind: kind, shapeStyle: null }, { shape_kind: kind, shape_style: null }, "Couldn't change the outline's kind")
+  const setOutlineStyle = (placementId, style) =>
+    showPin(placementId, { shapeStyle: style }, { shape_style: style }, "Couldn't change the outline's style")
   const finishOutline = async () => {
     const d = drawing
     if (!d) return
@@ -894,9 +899,16 @@ function AtlasWorkspace() {
   const setNodeImage = (nodeId, imageId, imageUrl) => {
     const cur = (mapData?.placements || []).find((pp) => pp.node.id === nodeId)?.node || (stray?.id === nodeId ? stray : null)
     const prev = cur ? { id: cur.imageId ?? null, url: cur.imageUrl || null } : null
-    localPatchNode(nodeId, { imageUrl: imageUrl || null, imageId: imageId ?? null })
-    track(atlasService.patchNode(nodeId, { image_id: imageId })).catch(() => {})
-    if (imageId == null && prev?.id != null) undoable('Image removed from the node — it stays in the Archive.', { undo: () => setNodeImage(nodeId, prev.id, prev.url) })
+    const shown = { imageUrl: imageUrl || null, imageId: imageId ?? null }
+    localPatchNode(nodeId, shown)
+    track(atlasService.patchNode(nodeId, { image_id: imageId })).then(() => {
+      if (imageId == null && prev?.id != null) undoable('Image removed from the node — it stays in the Archive.', { undo: () => setNodeImage(nodeId, prev.id, prev.url) })
+    }).catch(() => { // not saved: the picture it had comes back
+      if (!prev) return
+      const was = { imageUrl: prev.url, imageId: prev.id }
+      setMapData((d) => d && ({ ...d, placements: d.placements.map((pp) => (pp.node.id === nodeId ? { ...pp, node: unshown(pp.node, shown, was) } : pp)) }))
+      setStray((s) => (s && s.id === nodeId ? unshown(s, shown, was) : s))
+    })
   }
   const setBackdrop = (imageId) => {
     const prev = map?.imageId ?? null // removing the base art can be undone from the toast
@@ -1026,19 +1038,20 @@ function AtlasWorkspace() {
     // this world never had one (the untouched schema defaults, and no eras)
     const t = world?.timeline
     // never set = nothing stored (the server keeps NULLs); a clock set then switched off comes back as it was
+    const back = () => setWorld((w) => w && ({ ...w, timeline: t })) // not saved: the clock is as it was
     const legacy = !t || t.min == null || t.max == null || !(t.min < t.max)
       || (t.min === 0 && t.max === 100 && t.current === 50 && (!t.unit || t.unit === 'years') && !(world?.eras || []).length)
     if (!legacy) {
       setWorld((w) => w && ({ ...w, timeline: { ...w.timeline, enabled: true } }))
       setLens(t.current ?? t.min)
-      track(atlasService.patchWorld(worldId, { timeline_enabled: true })).catch(() => {})
+      track(atlasService.patchWorld(worldId, { timeline_enabled: true })).catch(back)
     } else {
       // the table convention: footsteps, ten a session — "＋ Next session" then opens Session 1 at 10–19
       setWorld((w) => w && ({ ...w, timeline: { enabled: true, min: 0, max: 9, current: 0, unit: 'footsteps' } }))
       setLens(0)
       track(atlasService.patchWorld(worldId, {
         timeline_enabled: true, timeline_min_time: 0, timeline_max_time: 9, timeline_current_time: 0, timeline_time_unit: 'footsteps',
-      })).catch(() => {})
+      })).catch(back)
     }
     setTlEdit(true)
   }
@@ -1060,9 +1073,10 @@ function AtlasWorkspace() {
       .catch(() => { refreshWorldMeta(); return false })
   }
   const disableTimeline = () => {
+    const t = world?.timeline
     setWorld((w) => w && ({ ...w, timeline: { ...w.timeline, enabled: false } }))
     setTlEdit(false)
-    track(atlasService.patchWorld(worldId, { timeline_enabled: false })).catch(() => refreshWorldMeta())
+    track(atlasService.patchWorld(worldId, { timeline_enabled: false })).catch(() => setWorld((w) => w && ({ ...w, timeline: t })))
   }
 
   // ---- share link ----------------------------------------------------------------------
@@ -1144,10 +1158,11 @@ function AtlasWorkspace() {
       // an outline rides along with its anchor
       const dx = d.lastX - d.ox, dy = d.lastY - d.oy
       const shape = d.shape ? d.shape.map(([x, y]) => [Math.round(clampPct(x + dx) * 100) / 100, Math.round(clampPct(y + dy) * 100) / 100]) : null
-      setMapData((prev) => prev && ({ ...prev, placements: prev.placements.map((pp) => (pp.id === d.id ? { ...pp, x: d.lastX, y: d.lastY, ...(shape ? { shape } : {}) } : pp)) }))
-      track(atlasService.patchPlacement(d.id, { x: d.lastX, y: d.lastY, ...(shape ? { shape } : {}) })).catch(() => {})
+      const moved = { x: d.lastX, y: d.lastY, ...(shape ? { shape } : {}) }
+      onPin(d.id, (pp) => ({ ...pp, ...moved }))
+      track(atlasService.patchPlacement(d.id, moved)).catch(() => onPin(d.id, (pp) => unshown(pp, moved, { x: d.ox, y: d.oy, shape: d.shape }))) // not saved: back where it stood
     } else setSelId(d.id)
-  }, [onDragMove, track])
+  }, [onDragMove, track, onPin])
   const onPinDown = (e, p) => {
     if (e.pointerType === 'mouse' && e.button !== 0) { e.stopPropagation(); return } // only the primary button drags; the right one opens the pin's menu
     // read-only, and any touch: select, never drag — a swipe that starts on a pin must not rewrite the world

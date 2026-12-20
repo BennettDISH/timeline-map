@@ -97,6 +97,18 @@ test('the original goes up when the WebP is not clearly smaller, or the browser 
   assert.strictEqual(await mod.shrinkImage(f), f);
 });
 
+test('a change that did not save goes back to what it was, unless it was changed again since', async () => {
+  const { unshown } = await import(require('node:url').pathToFileURL(require('node:path').join(__dirname, '..', '..', 'client', 'src', 'utils', 'shown.js')).href);
+  const was = { id: 1, visibility: 'shared', x: 10, y: 20, shapeStyle: null };
+  const shown = { visibility: 'dm' };
+  assert.deepEqual(unshown({ ...was, ...shown }, shown, was), was);
+  assert.deepEqual(unshown({ ...was, ...shown, title: 'Inn' }, shown, was), { ...was, title: 'Inn' });
+  const moved = { x: 50, y: 60 }, again = { ...was, x: 70, y: 60 };
+  assert.deepEqual(unshown(again, moved, was), { ...was, x: 70, y: 20 });
+  const same = { ...was, visibility: 'player' };
+  assert.equal(unshown(same, shown, was), same, 'nothing of it left to take back');
+});
+
 test('a picture the browser cannot read, or a missing file, never throws', async () => {
   reset();
   bitmapFails = true;
