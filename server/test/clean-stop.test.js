@@ -21,7 +21,7 @@ test('both start scripts exec, so the signal comes down npm, npm, node, and neve
   assert.strictEqual(scripts(path.join(root, 'server')).start, 'exec node server.js');
 });
 
-test('npm start, signalled as Railway signals it (twice), closes once and exits 0', { timeout: 60000 }, async () => {
+test('npm start, signalled as Railway signals it (twice), closes once and exits 0', { timeout: 60000, skip: process.platform === 'win32' && 'Windows has no SIGTERM: a kill is a hard stop' }, async () => {
   const port = await new Promise((resolve) => {
     const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
   });
