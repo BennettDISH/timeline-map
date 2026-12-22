@@ -15,6 +15,8 @@ export function rampTo(el, target, ms, then) {
   const steps = Math.max(1, Math.round(ms / 50))
   let i = 0
   const iv = setInterval(() => {
+    // done already: a tick after the clear (Node 22.17's mocked timers give one) changes nothing
+    if (i >= steps) { clearInterval(iv); return }
     i += 1
     el.volume = Math.max(0, Math.min(1, from + (target - from) * (i / steps)))
     if (i >= steps) { clearInterval(iv); ramps.delete(el); if (then) then() }
