@@ -1273,6 +1273,12 @@ router.post('/undo/:id', wrap(async (req, res) => {
           [f.id, f.node_id, f.body, f.start_time, f.end_time, f.created_at]);
       }
     } else if (t.kind === 'placement') {
+      // insertPlacement skips a pin whose entry or map is gone: say so and keep the tombstone,
+      // or the toast says "put back", nothing comes back and the pin is lost for good
+      if (!(await exists('nodes', p.placement?.node_id)) || !(await exists('maps', p.placement?.map_id))) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ message: 'Put the entry and its map back first, then undo again' });
+      }
       await insertPlacement(p.placement);
     } else if (t.kind === 'interior') {
       if (!(await exists('nodes', p.ownerNodeId))) { await client.query('ROLLBACK'); return res.status(409).json({ message: 'The node is gone' }); }

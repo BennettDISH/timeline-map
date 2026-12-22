@@ -157,7 +157,10 @@ Live tables (the 16 `schema.sql` creates; production held the first 15 as of 202
   hover or focus holds it) and sits beside any message, never replaced by one; every
   destructive act goes through `undoable(text, { undoId } | { undo })`. Server-side undos
   stack for the session (`undos`): Ctrl/⌘+Z, when not typing, takes back the newest whether
-  its toast is up or not. Map ▾ → 🗑 Recently deleted lists the world's tombstones of the last
+  its toast is up or not. Switching worlds empties that stack and drops the toast: Ctrl/⌘+Z
+  never reaches into the world left behind. Undoing a pin whose entry or map is gone since is a
+  409 ("Put the entry and its map back first, then undo again") and the tombstone stays, as for
+  a fact or a thread whose entry is gone. Map ▾ → 🗑 Recently deleted lists the world's tombstones of the last
   24 hours, named server-side (`GET /worlds/:id/tombstones`), each with ↩ Undo — across
   reloads. Removing a base backdrop, a node's image or an outline (or redrawing one) is a
   LOCAL undo that lives only as long as its toast. Breaking the

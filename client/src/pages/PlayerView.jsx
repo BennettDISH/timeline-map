@@ -83,6 +83,7 @@ function PlayerView() {
   const helpRef = useRef(null)
   const loadSeq = useRef(0) // only the reply for the map the player is looking at now is painted
   const nodeSeq = useRef(0) // the last pin tapped owns the sheet
+  const sheetWait = useRef(0) // sheet requests still on their way
   const sheetNext = useRef(null) // a mention's entry on another map: its sheet opens as that map does
   // the DM's ambience, once they chose one: this device can turn it off. Inside another site (Spellforge's table frame)
   // it starts off, a setting of its own, until the speaker turns it on (todo tmxo9kpvf)
@@ -171,11 +172,15 @@ function PlayerView() {
 
   // The sheet: one request counter, so a reply that lands after a navigation, a close or a
   // later tap can never reopen an older sheet over the one the player asked for.
+  // sheetWait counts the requests still on their way, so the background refresh never takes
+  // over a tap the player just made (it would bump the counter and throw the tap's answer away).
   const fetchSheet = useCallback((nodeId, t, onFail) => {
     const seq = ++nodeSeq.current
+    sheetWait.current++
     return shareService.getNode(token, nodeId, t)
       .then((d) => { if (seq === nodeSeq.current) setDetail(d) })
       .catch((e) => { if (seq === nodeSeq.current) onFail?.(e) })
+      .finally(() => { sheetWait.current-- })
   }, [token])
 
   // ONE windowed fetch per map: the payload carries everything visible at any revealed
@@ -208,7 +213,7 @@ function PlayerView() {
             setData(d); setStale(false); setLost(null); setLoadErr(null)
             // an open sheet keeps up with the DM (a reveal, a rewrite); one hidden again closes
             const open = detailRef.current?.node?.id
-            if (open) fetchSheet(open, viewTRef.current, (e) => { if (e?.response?.status === 404) { setDetail(null); say('That is no longer on your map', 'info') } })
+            if (open && !sheetWait.current) fetchSheet(open, viewTRef.current, (e) => { if (e?.response?.status === 404) { setDetail(null); say('That is no longer on your map', 'info') } })
           })
           .catch((e) => {
             if (seq !== loadSeq.current) return

@@ -267,6 +267,14 @@ function AtlasWorkspace() {
     setUndoToast({ key: Date.now(), text, ...how })
     if (how.undoId) setUndos((s) => [...s.filter((u) => u.undoId !== how.undoId).slice(-29), { text, undoId: how.undoId }])
   }
+  // The world picker keeps this page and its state, so another world empties the stack:
+  // Ctrl/⌘+Z never takes something back in the world left behind
+  const undoWorld = useRef(worldId)
+  useEffect(() => {
+    if (undoWorld.current === worldId) return
+    undoWorld.current = worldId
+    setUndos([]); setUndoToast(null); setBin(null)
+  }, [worldId])
   useEffect(() => {
     if (!undoToast) { setUndoHold(false); return }
     if (undoHold) return

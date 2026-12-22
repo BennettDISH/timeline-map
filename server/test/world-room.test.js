@@ -308,6 +308,36 @@ test('an undo files the maps back under the one that was removed, as the Maps tr
   assert.deepStrictEqual(await under(town, night, well), [night, well, null], 'town under night under well: well is not filed under town again');
 });
 
+test('undoing a pin whose entry or map is gone says so and keeps it to undo later', async () => {
+  const w = await fresh();
+  const pins = (nodeId) => count('SELECT count(*)::int AS n FROM placements WHERE node_id=$1 AND map_id=$2', [nodeId, w.map2]);
+  const kept = (id) => count('SELECT count(*)::int AS n FROM tombstones WHERE id=$1', [id]);
+  // Remove Thornwick from the second map, then delete Thornwick
+  const pin = await call(1, 'POST', `/api/atlas/maps/${w.map2}/placements`, { node_id: w.b, x: 20, y: 30 });
+  assert.strictEqual(pin.status, 201);
+  const off = await call(1, 'DELETE', `/api/atlas/placements/${pin.body.placementId}`);
+  assert.strictEqual(off.status, 200);
+  const gone = await call(1, 'DELETE', `/api/atlas/nodes/${w.b}`);
+  assert.strictEqual(gone.status, 200);
+  const early = await call(1, 'POST', `/api/atlas/undo/${off.body.undoId}`);
+  assert.deepStrictEqual([early.status, early.body.message], [409, 'Put the entry and its map back first, then undo again']);
+  assert.strictEqual(await kept(off.body.undoId), 1, 'the pin is still there to take back');
+  // the entry first, then the pin: both come back
+  assert.strictEqual((await call(1, 'POST', `/api/atlas/undo/${gone.body.undoId}`)).status, 200);
+  assert.strictEqual(await pins(w.b), 0, 'the entry came back without that pin');
+  assert.strictEqual((await call(1, 'POST', `/api/atlas/undo/${off.body.undoId}`)).status, 200);
+  assert.strictEqual(await pins(w.b), 1, 'and now the pin is back too');
+  assert.strictEqual(await kept(off.body.undoId), 0);
+  // the map gone works the same way
+  const pin2 = await call(1, 'POST', `/api/atlas/maps/${w.map2}/placements`, { node_id: w.c, x: 40, y: 40 });
+  const off2 = await call(1, 'DELETE', `/api/atlas/placements/${pin2.body.placementId}`);
+  await pool.query('DELETE FROM placements WHERE map_id=$1', [w.map2]);
+  await pool.query('DELETE FROM maps WHERE id=$1', [w.map2]);
+  const noMap = await call(1, 'POST', `/api/atlas/undo/${off2.body.undoId}`);
+  assert.strictEqual(noMap.status, 409);
+  assert.strictEqual(await kept(off2.body.undoId), 1);
+});
+
 test('a world keeps its newest 500 tombstones, and only its own go', async () => {
   const w = await fresh(), other = await fresh();
   const era = (await call(1, 'POST', `/api/atlas/worlds/${w.id}/eras`, { name: 'Age' })).body.id;
